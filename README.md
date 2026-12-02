@@ -31,6 +31,7 @@ H-(html)-Stream is built with semantic html, Django and htmx to provide a fast a
 ## Some features that excite us
 
 - [Eject to a Django (traditional web app)](docs/features/eject.md)
+- [Run entirely in the browser with Pyodide - no server](docs/features/browser.md): `hstream build example.py --serve`
 - Display pandas dataframes, plots, markdown and more! [see supported components](docs/features/components.md)
 
 [Some examples]((./demo))

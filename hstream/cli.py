@@ -113,6 +113,34 @@ def deploy(file=False):
     )
 
 
+@click.command()
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
+@click.option("-o", "--out", default="dist", show_default=True, help="Output directory.")
+@click.option(
+    "-r",
+    "--requirement",
+    "requirements",
+    multiple=True,
+    help="Extra package for micropip to install (repeatable). Packages Pyodide "
+    "ships, like pandas and matplotlib, are picked up from your imports.",
+)
+@click.option("--serve", is_flag=True, help="Serve the build after building it.")
+@click.option("--port", default=8000, show_default=True, type=int)
+def build(file, out, requirements, serve, port):
+    """Build FILE into a static site that runs entirely in the browser (Pyodide)."""
+    from hstream.browser.build import build as build_static
+    from hstream.browser.build import serve as serve_static
+
+    out_dir = build_static(Path(file), Path(out), requirements=requirements)
+    click.echo(f"Built browser app into {out_dir}/")
+    if serve:
+        serve_static(out_dir, int(os.environ.get("PORT", port)))
+    else:
+        click.echo("Serve it with any static file server, e.g.:")
+        click.echo(click.style(f"     hstream build {file} --serve", fg="green"))
+
+
+cli.add_command(build)
 cli.add_command(eject)
 cli.add_command(deploy)
 cli.add_command(run)

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{title}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.colors.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
+  <!-- Same htmx build as the Django template: its innerMorph does the DOM update. -->
+  <script src="https://unpkg.com/htmx.org@4.0.0/dist/htmx.min.js"></script>
+  <script src="https://unpkg.com/hyperscript.org@0.9.13"></script>
+  <script src="{pyodide_index_url}pyodide.js"></script>
+  <style>
+    .htmx-indicator { opacity: 0; transition: opacity 500ms ease-in; }
+    .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
+    #hs-boot-status { color: var(--pico-muted-color); }
+  </style>
+</head>
+
+<body>
+  <script>
+    // Stop Enter in an input from submitting a form (and reloading the page).
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.nodeName === 'INPUT') {
+        e.preventDefault();
+        e.target.blur();
+      }
+    }, true);
+  </script>
+  <nav class="container">
+    <div id="hs-nav"></div>
+    <img id="spinner" class="htmx-indicator" src="https://htmx.org/img/bars.svg" />
+  </nav>
+  <main class="container">
+    <p id="hs-boot-status" aria-busy="true">Loading…</p>
+    <div id="hs-content" hx-indicator:inherited="#spinner"></div>
+  </main>
+  <script>
+    window.HSTREAM_CONFIG = {config_json};
+  </script>
+  <script src="hstream_browser.js"></script>
+</body>
+
+</html>
