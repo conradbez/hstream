@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 from pathlib import Path
@@ -6,6 +7,8 @@ import click
 
 from hstream.run import run_server
 
+EXAMPLE_APP = Path(__file__).parent / "examples" / "example.py"
+
 
 @click.group()
 def cli():
@@ -13,32 +16,21 @@ def cli():
 
 
 @click.command()
-@click.argument(
-    "file",
-    type=click.Path(),
-)
+@click.argument("file", type=click.Path())
 def run(file):
+    """Serve FILE as a web app."""
     click.echo("Running server...")
     run_server(Path(file))
 
 
 @click.command()
 def init():
-    import urllib.request
-
-    url = "https://raw.githubusercontent.com/conradbez/hstream/main/demo/example.py"
-    response = urllib.request.urlopen(url)
-    content = response.read().decode()
-    if example := Path("example.py"):
-        if example.exists():
-            click.echo(
-                click.style("example.py already exists", fg="red"),
-                err=True,
-            )
-            return
-    with open("example.py", "w") as f:
-        f.write(content)
-
+    """Write an example app to ./example.py."""
+    target = Path("example.py")
+    if target.exists():
+        click.echo(click.style("example.py already exists", fg="red"), err=True)
+        raise SystemExit(1)
+    shutil.copyfile(EXAMPLE_APP, target)
     click.echo("Initialized example.py")
     click.echo("Now run:")
     click.echo(click.style("     hstream run example.py", fg="green"))
@@ -47,10 +39,11 @@ def init():
 @click.command()
 @click.argument("file", required=False)
 def deploy(file=None):
+    """Write a Dockerfile that serves FILE."""
     if not file:
         file = click.prompt(
             "Enter the file containing the hstream app you want to deploy ",
-            default="./app",
+            default="./app.py",
         )
     if Path("Dockerfile").exists():
         click.echo(
@@ -58,10 +51,15 @@ def deploy(file=None):
             err=True,
         )
         raise SystemExit(1)
-    with open("Dockerfile", "w") as f:
-        f.write(DOCKERFILE.format(filename=file))
+    Path("Dockerfile").write_text(
+        DOCKERFILE.format(command=json.dumps(["hstream", "run", file]))
+    )
 
     click.echo("Dockerfile created successfully")
+    click.echo(
+        "Set HS_SECRET_KEY in your host's environment (any long random string) "
+        "so sessions survive restarts."
+    )
     click.echo("""We recommend deploying on Railway using the below""")
     click.echo(
         """If you don't have an account create one (free):
@@ -114,17 +112,18 @@ cli.add_command(run)
 cli.add_command(init)
 
 
-if __name__ == "__main__":
-    cli()
-
-
-DOCKERFILE = """
-FROM python:3.11-slim
+DOCKERFILE = """\
+FROM python:3.12-slim
 WORKDIR /code
 RUN pip install --upgrade pip
 RUN pip install hstream
 # RUN pip install -r requirements.txt # uncomment if you have a requirements.txt
 # COPY requirements.txt /code/
 COPY . /code/
-CMD hstream run {filename}
+ENV PORT=8000
+EXPOSE 8000
+CMD {command}
 """
+
+if __name__ == "__main__":
+    cli()

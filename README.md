@@ -1,57 +1,41 @@
 # HStream
 
-Convert your script to interactive python web app like so:
+Turn a Python script into an interactive web app:
 
-    user_said = hs.text_input("What would you like to say:")
+```python
+from hstream import hs
 
-Powered by [Django](https://github.com/django/django) + [htmx](https://github.com/bigskysoftware/htmx) for simple, plain-HTML Python web apps that deploy anywhere Django can—with minimal dependencies. Inspired by [Streamlit](https://github.com/streamlit/streamlit).
+name = hs.text_input("What's your name?")
+hs.markdown(f"Hello, **{name}**!")
+```
+
+Powered by [Django](https://github.com/django/django) + [htmx](https://github.com/bigskysoftware/htmx): plain HTML over HTTP, no JavaScript build step, deploys anywhere Django can, with four runtime dependencies. Inspired by [Streamlit](https://github.com/streamlit/streamlit).
 
 ## Usage
 
-`pip install hstream`
-
-`hstream init # populates example.py`
-
-`hstream run example.py`
+```bash
+pip install hstream
+hstream init            # writes example.py
+hstream run example.py  # http://127.0.0.1:8000
+```
 
 ![hstream demo](./demo/example.png)
 
-## Motivation
+## Features
 
-Write clean interactive web UIs directly from linear Python scripts—easy for both humans and LLM agents to build, inspect, and deploy anywhere Django runs, without heavy frontend build chains or non-standard runtimes.
+- **Linear scripts.** Inputs return values; each interaction reruns the script top to bottom.
+- **Components:** markdown, text/number inputs, sliders, select boxes, multiselects, checkboxes, buttons, file uploads, matplotlib plots, pandas tables. [Full list](docs/features/components.md).
+- **Placeholders:** `p = hs.placeholder()` reserves a spot to fill or overwrite later in the script.
+- **Navigation:** `hs.nav(["Home", "About"])` and `with hs.nav_bar:` render into the page's nav bar.
+- **Your own HTML:** `with hs.html("section"):`, Pico CSS theming, and `@component` for custom components.
+- **Agent friendly:** `GET /` returns the rendered page, and each control's `hx-post` URL is in the HTML, so another program (or LLM agent) can drive the app with plain HTTP and a cookie jar.
+- **Easy deployment:** `hstream deploy app.py` writes a Dockerfile.
+- **No server option:** `hstream build app.py --serve` builds a static site that runs in the browser with Pyodide ([details](docs/features/browser.md)).
 
-See [motivation.md](./motivation.md) for the full rationale and design principles, and [architecture.md](./architecture.md) for how HStream works under the hood.
+See [motivation.md](./motivation.md) for the rationale and [architecture.md](./architecture.md) for how it works. More examples are in [demo/](./demo) (`hstream run demo/nav_bar.py` browses them).
 
-## Some features that excite us
-
-- Easy deployment anywhere Django runs (`hstream deploy` generates a minimal Dockerfile)
-- [Run entirely in the browser with Pyodide - no server](docs/features/browser.md): `hstream build example.py --serve`
-- Plain semantic HTML + htmx over HTTP (inspectable, styleable, and easy for LLM agents to interact with)
-- Display pandas dataframes, plots, markdown, file uploads, and more! [see supported components](docs/features/components.md)
-
-[Some examples](./demo)
+![hstream demo](./demo/example_demo.gif)
 
 ## Technologies
 
-Big thanks to the following libraries in particular
-
-
-- Streamlit
-- htmx
-- Yattag
-- pico css
-- Django
-
-## Backlog (WIP)
-
-- [x] live server reload on file change (through univorn)
-- [x] semantic html and basic html manipulation from within script
-- [x] basic components - see below
-- [x] swap stylesheet
-- [x] complex html manipulation from within script (setting attributes)
-- [x] plotly plot support
-- [x] select component
-- [x] multi select component
-- [ ] auto ssl certs for easy deployment
-- [ ] example component architecture
-- [ ] reload browser on code change
+Big thanks to Streamlit, htmx, Yattag, Pico CSS and Django.

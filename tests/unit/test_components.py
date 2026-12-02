@@ -106,6 +106,11 @@ def test_button_is_one_shot(run):  # T-COMP-08
     assert run(lambda: hs.button("B", key="b"), session=session).value is False
 
 
+def test_button_full_width(run):
+    r = run(lambda: hs.button("Wide", full_width=True))
+    assert 'type="button" style="width: 100%"' in r.html
+
+
 def test_pyplot_png(run):  # T-COMP-09
     import base64
 
@@ -137,18 +142,45 @@ def test_write_dataframe(run):  # T-COMP-10
     assert "<table" in empty.html
 
 
-def test_file_upload_states(run):  # T-COMP-11 (unit side)
+def test_file_upload_states(run, tmp_path, monkeypatch):  # T-COMP-11 (unit side)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "tmp" / "abc").mkdir(parents=True)
+    (tmp_path / "tmp" / "abc" / "a b.txt").write_text("hi")
+    (tmp_path / "secret.txt").write_text("no")
+
     empty = run(lambda: hs.file_upload("F", accept=".txt", key="f"))
     assert empty.value is None
     assert 'type="file" accept=".txt"' in empty.html
 
-    uploaded = run(lambda: hs.file_upload("F", key="f"), session={"f": "a b.txt"})
-    assert uploaded.value == "a b.txt"
+    own = {"_hs_upload_dir": "abc", "f": "tmp/abc/a b.txt"}
+    uploaded = run(lambda: hs.file_upload("F", key="f"), session=own)
+    assert uploaded.value == "tmp/abc/a b.txt"
+    assert open(uploaded.value).read() == "hi"
     assert "Current file: a b.txt" in uploaded.html
     assert "component_id=f&amp;new_value=" in uploaded.html  # Remove button
 
-    removed = run(lambda: hs.file_upload("F", key="f"), session={"f": ""})
+    removed = run(lambda: hs.file_upload("F", key="f"), session={**own, "f": ""})
     assert removed.value is None
+
+
+@pytest.mark.parametrize(
+    "forged",
+    ["secret.txt", "../secret.txt", "tmp/abc/../../secret.txt", "tmp/other/a b.txt"],
+)
+def test_file_upload_rejects_paths_outside_its_folder(
+    run, tmp_path, monkeypatch, forged
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "tmp" / "abc").mkdir(parents=True)
+    (tmp_path / "tmp" / "other").mkdir()
+    (tmp_path / "tmp" / "other" / "a b.txt").write_text("someone else's")
+    (tmp_path / "secret.txt").write_text("no")
+    r = run(
+        lambda: hs.file_upload("F", key="f"),
+        session={"_hs_upload_dir": "abc", "f": forged},
+    )
+    assert r.value is None
+    assert 'type="file"' in r.html
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -210,3 +242,30 @@ def test_doc_proxy_api(run):
     r = run(script)
     assert "<center><b>x</b></center>" in r.html
     assert "<figcaption>cap</figcaption>" in r.html
+
+
+def test_every_public_component_is_documented():
+    """docs/features/components.md must mention every public `hs` method."""
+    from pathlib import Path
+
+    docs = (
+        Path(__file__).parents[2] / "docs" / "features" / "components.md"
+    ).read_text()
+    import inspect
+
+    builder_api = {"tag", "stag", "text", "asis", "doc", "component_value"}
+
+    def is_builtin(name):
+        # Skip @component functions other tests and scripts registered.
+        attr = inspect.getattr_static(type(hs), name)
+        func = attr.fget if isinstance(attr, property) else attr
+        return getattr(func, "__module__", "").startswith("hstream")
+
+    public = {
+        name
+        for name in dir(type(hs))
+        if not name.startswith("_") and name not in builder_api and is_builtin(name)
+    }
+    assert {"markdown", "placeholder", "nav_bar", "set_primary_color"} <= public
+    missing = sorted(name for name in public if f"hs.{name}" not in docs)
+    assert not missing, f"undocumented in components.md: {missing}"

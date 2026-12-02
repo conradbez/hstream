@@ -12,7 +12,7 @@ demos = sorted(
     if p.name != Path(__file__).name and " " not in p.name
 )
 
-choice = hs.nav(demos, default_value="example.py", key="demo")
+choice = hs.nav(demos, default_value=demos[0], key="demo")
 
 # run_path executes the demo on every rerun (an import would only run it once
 # per process) and its hs calls render into this request's page.

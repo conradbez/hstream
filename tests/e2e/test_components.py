@@ -10,8 +10,10 @@ from playwright.sync_api import expect
 
 UPLOAD = """
 from hstream import hs
-name = hs.file_upload('Pick a file', accept='.txt')
-hs.markdown(f'FILE={name}')
+path = hs.file_upload('Pick a file', accept='.txt')
+hs.markdown(f'FILE={path}')
+if path:
+    hs.markdown(f'CONTENT={open(path).read()}')
 """
 
 
@@ -26,21 +28,21 @@ def test_file_upload_renders_input(render):
 def test_file_upload_round_trips_filename_and_remove(render, tmp_path):  # T-COMP-11
     upload = tmp_path / "hstream_test_upload.txt"
     upload.write_text("hello test file")
-    # The server saves uploads to ./tmp/ relative to where it was started.
-    server_copy = Path("./tmp") / upload.name
+    page = render(UPLOAD)
+    page.locator("#hs-content input[type=file]").set_input_files(str(upload))
+    content = page.locator("#hs-content")
+    expect(content).to_contain_text(f"Current file: {upload.name}")
+    expect(content).to_contain_text("CONTENT=hello test file")
+    # The server keeps it in a per-session folder under ./tmp/.
+    saved = content.inner_text().split("FILE=")[1].split()[0]
+    assert saved.startswith("tmp/") and saved.endswith(upload.name)
     try:
-        page = render(UPLOAD)
-        page.locator("#hs-content input[type=file]").set_input_files(str(upload))
-        content = page.locator("#hs-content")
-        expect(content).to_contain_text(f"Current file: {upload.name}")
-        expect(content).to_contain_text(f"FILE={upload.name}")
-        assert server_copy.read_text() == "hello test file"
-
         page.locator("#hs-content button:has-text('Remove')").click()
         expect(content).to_contain_text("FILE=None")
         expect(page.locator("#hs-content input[type=file]")).to_have_count(1)
     finally:
-        server_copy.unlink(missing_ok=True)
+        Path(saved).unlink(missing_ok=True)
+        Path(saved).parent.rmdir()
 
 
 def test_pyplot_renders_png_data_uri(render):  # T-COMP-09

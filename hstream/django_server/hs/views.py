@@ -2,7 +2,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
-from typing import MutableMapping, Optional
+from typing import MutableMapping
 
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.views.decorators.http import require_GET, require_POST
@@ -11,8 +11,7 @@ from yattag.simpledoc import html_escape
 from hstream.context import run_context
 from hstream.template import render_page
 from hstream.tree import RenderTree
-
-UPLOAD_DIR = Path("tmp")
+from hstream.uploads import save_upload
 
 
 def execute_user_script(file_path, session: MutableMapping) -> str:
@@ -65,7 +64,7 @@ def index(request: HttpRequest):
     """A fresh visit: reset the session and serve the fully rendered page."""
     request.session.flush()
     app_html = execute_user_script(_script_path(), request.session)
-    return HttpResponse(render_page(app_html))
+    return HttpResponse(render_page(app_html, title=Path(_script_path()).stem))
 
 
 @require_POST
@@ -76,7 +75,7 @@ def set_component_value(request: HttpRequest):
         return HttpResponseBadRequest("component_id query parameter is required")
 
     if "new_value" in request.FILES:
-        new_value = _save_upload(request.FILES["new_value"])
+        new_value = save_upload(request.FILES["new_value"], request.session)
         if new_value is None:
             return HttpResponseBadRequest("uploaded file has no usable name")
     elif "hs_multiple" in request.POST:
@@ -87,15 +86,3 @@ def set_component_value(request: HttpRequest):
 
     request.session[component_id] = new_value
     return HttpResponse(execute_user_script(_script_path(), request.session))
-
-
-def _save_upload(uploaded_file) -> Optional[str]:
-    # Keep only the final path component so "../../x" can't escape UPLOAD_DIR.
-    filename = Path(uploaded_file.name.replace("\\", "/")).name
-    if filename in {"", ".", ".."}:
-        return None
-    UPLOAD_DIR.mkdir(exist_ok=True)
-    with open(UPLOAD_DIR / filename, "wb") as f:
-        for chunk in uploaded_file.chunks():
-            f.write(chunk)
-    return filename

@@ -14,21 +14,14 @@ DJANGO_DIR = Path(hstream.__file__).parent / "django_server"
 
 
 @pytest.fixture(scope="session")
-def django_ready(tmp_path_factory):
+def django_ready():
     if str(DJANGO_DIR) not in sys.path:
         sys.path.insert(0, str(DJANGO_DIR))
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "root.settings")
 
     import django
-    from django.conf import settings
-    from django.core.management import call_command
 
-    # Sessions go to a throwaway file DB (a file, so threads share it).
-    settings.DATABASES["default"]["NAME"] = str(
-        tmp_path_factory.mktemp("db") / "db.sqlite3"
-    )
     django.setup()
-    call_command("migrate", verbosity=0)
 
 
 @pytest.fixture

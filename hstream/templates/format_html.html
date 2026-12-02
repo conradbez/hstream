@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title></title>
+  <title>{{ title }}</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.colors.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
   <!-- htmx 4: morphing (innerMorph) is built into core. Pinned deliberately so
@@ -36,6 +36,15 @@
 
     li[hx-post] {
       cursor: pointer;
+    }
+
+    .hs-error {
+      border-left: 0.3rem solid var(--pico-del-color);
+      color: var(--pico-del-color);
+    }
+
+    .hs-error pre {
+      margin-bottom: 0;
     }
 
     #hs-indicator {
