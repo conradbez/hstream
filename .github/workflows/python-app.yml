@@ -4,7 +4,8 @@ on: [push, pull_request]
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: Playwright can't install browsers on newer Ubuntu releases yet.
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
