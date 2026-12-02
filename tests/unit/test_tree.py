@@ -249,7 +249,7 @@ def test_context_is_reset_after_exception():  # T-CONC-02 (unit side)
     with pytest.raises(ZeroDivisionError):
         with run_context(tree, {}):
             hs.markdown("before")
-            1 / 0
+            _ = 1 / 0
     with pytest.raises(RuntimeError):
         current_tree()
     assert "before" in tree.render()

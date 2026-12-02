@@ -21,6 +21,7 @@ def test_get_returns_full_rendered_page(app):  # T-HTTP-01
     assert 'id="hs-nav"' in html and 'id="hs-content"' in html
     assert "What&#x27;s your name?" in html or "What's your name?" in html
     assert "hyperscript" not in html and "run_hs" not in html
+    assert "<title>app</title>" in html  # the script's filename
 
 
 def test_post_returns_updated_fragment_in_one_hop(app):  # T-HTTP-02
@@ -443,17 +444,30 @@ hs.text_input("T", key="t")
     assert "CLICKED" not in html
 
 
-def test_file_upload_round_trip_and_remove(app, tmp_path):  # T-COMP-11
-    client = app(
-        "from hstream import hs\nf = hs.file_upload('F', key='f')\nhs.markdown(f'FILE={f}')\n"
-    )
-    client.get("/")
-    upload = SimpleUploadedFile("my file.txt", b"hello")
-    html = client.post(
-        "/set_component_value?component_id=f", {"new_value": upload}
+FILE_APP = """
+from hstream import hs
+path = hs.file_upload('F', key='f')
+hs.markdown(f'FILE={path}')
+if path:
+    hs.markdown(f'CONTENT={open(path).read()}')
+"""
+
+
+def upload(client, name, data=b"hello"):
+    file = SimpleUploadedFile("placeholder.txt", data)
+    file.name = name
+    return client.post(
+        "/set_component_value?component_id=f", {"new_value": file}
     ).content.decode()
-    assert "FILE=my file.txt" in html and "Current file: my file.txt" in html
-    assert (tmp_path / "tmp" / "my file.txt").read_bytes() == b"hello"
+
+
+def test_file_upload_round_trip_and_remove(app, tmp_path):  # T-COMP-11
+    client = app(FILE_APP)
+    client.get("/")
+    html = upload(client, "my file.txt")
+    assert "Current file: my file.txt" in html and "CONTENT=hello" in html
+    saved = list((tmp_path / "tmp").glob("*/my file.txt"))
+    assert len(saved) == 1 and saved[0].read_bytes() == b"hello"
 
     remove_url = next(u for u in post_targets(html) if "component_id=f" in u)
     html = client.post(remove_url).content.decode()
@@ -461,18 +475,38 @@ def test_file_upload_round_trip_and_remove(app, tmp_path):  # T-COMP-11
 
 
 def test_file_upload_path_traversal_is_sanitized(app, tmp_path):  # T-COMP-11
-    client = app(
-        "from hstream import hs\nhs.markdown(f\"FILE={hs.file_upload('F', key='f')}\")\n"
-    )
+    client = app(FILE_APP)
     client.get("/")
-    evil = SimpleUploadedFile("x.txt", b"evil")
-    evil.name = "../../evil.txt"  # Django strips this itself; make sure we would too
-    html = client.post(
-        "/set_component_value?component_id=f", {"new_value": evil}
-    ).content.decode()
-    assert "FILE=evil.txt" in html
-    assert (tmp_path / "tmp" / "evil.txt").exists()
+    html = upload(client, "../../evil.txt", b"evil")
+    assert "Current file: evil.txt" in html
+    assert len(list((tmp_path / "tmp").glob("*/evil.txt"))) == 1
     assert not (tmp_path.parent / "evil.txt").exists()
+
+
+def test_file_upload_value_cannot_be_forged(app, tmp_path):  # T-COMP-11
+    (tmp_path / "secret.txt").write_text("SECRET")
+    client = app(FILE_APP)
+    client.get("/")
+    html = client.post(
+        "/set_component_value?component_id=f", {"new_value": "secret.txt"}
+    ).content.decode()
+    assert "FILE=None" in html and "SECRET" not in html
+
+
+def test_uploads_are_separated_per_session(app, tmp_path):  # T-COMP-11
+    from django.test import Client
+
+    alice = app(FILE_APP)
+    bob = Client()
+    alice.get("/")
+    bob.get("/")
+    assert "CONTENT=from alice" in upload(alice, "data.csv", b"from alice")
+    assert "CONTENT=from bob" in upload(bob, "data.csv", b"from bob")
+    assert (
+        "CONTENT=from alice"
+        in alice.post("/set_component_value?component_id=x").content.decode()
+    )
+    assert len(list((tmp_path / "tmp").glob("*/data.csv"))) == 2
 
 
 def test_custom_component_over_http(app):  # T-COMP-13

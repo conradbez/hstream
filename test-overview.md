@@ -60,8 +60,8 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-COMP-08` | `button` one-shot semantics | HTTP, Playwright | Returns `False` on initial load; `True` on the click POST; **automatically resets to `False`** on the next unrelated interaction (e.g., typing in a text box doesn't re-trigger the button). |
 | `T-COMP-09` | `pyplot` PNG data URI & non-empty image | HTTP, Playwright | `<img src="data:image/png;base64,...">` decodes to valid PNG (`\x89PNG`), `len > 1000`, height attribute set. |
 | `T-COMP-10` | `write_dataframe` table structure & striped flag | Unit, Playwright | Renders `<table>` with exact headers & cell values; empty DataFrame renders without error; `striped=True` applies class properly. |
-| `T-COMP-11` | `file_upload` upload, filename return, Remove button | HTTP, Playwright | `multipart/form-data` upload stores file, returns filename, swaps input for `Current file: <name>` + `Remove` button; clicking `Remove` clears session value to `None` and restores `<input type="file">`. Edge case: filename with spaces / path traversal attempt (`../../evil.txt`) is sanitized to basename! |
-| `T-COMP-12` | `set_primary_color` styling override | Unit, Playwright | Emits valid `<style>` block with `--pico-...` CSS variable for light/dark theme; does not leak `"Test"` debug text (note existing `self.text("Test")` in `styling_components.py:188`!). |
+| `T-COMP-11` | `file_upload` upload, path return, Remove button | HTTP, Playwright | `multipart/form-data` upload stores the file in a per-session folder under `./tmp/`, returns its path (readable with `open()`), swaps input for `Current file: <name>` + `Remove` button; clicking `Remove` returns `None` and restores `<input type="file">`. Edge cases: filename with spaces; path traversal attempt (`../../evil.txt`) is sanitized to basename; a forged value (`secret.txt`, `../x`, another session's file) returns `None`; two sessions uploading `data.csv` don't overwrite each other. |
+| `T-COMP-12` | `set_primary_color` styling override | Unit, Playwright | Emits valid `<style>` block with `--pico-...` CSS variable for light/dark theme; does not leak `"Test"` debug text. |
 | `T-COMP-13` | Custom `@component` decorator | Unit, HTTP | Custom `@component` works on both `hs.my_comp(...)` and `p.my_comp(...)` (`SlotHandle`), receives auto-generated key and session value, and returns formatted value. |
 
 ### D. Pure Synchronous HTTP & LLM-Agent Interop (No Browser)
@@ -143,10 +143,8 @@ rm -f "$COOKIE_JAR"
 
 Layers are marked by directory in `tests/conftest.py`: `tests/unit` (`unit`),
 `tests/http_client` (`http`), `tests/live` (`live` + `e2e`), `tests/e2e`
-(`e2e`). The fast layers always run before the browser tests: Playwright's sync
-API leaves an asyncio loop running, after which Django refuses database access
-in the in-process HTTP tests. Playwright needs `uv run playwright install chromium`
-once. CI runs the fast layers as a gate, then the E2E layers.
+(`e2e`), and run in that order so a broken build fails fast. Playwright needs
+`uv run playwright install chromium` once. CI runs the fast layers as a gate, then the E2E layers.
 
 Every Playwright test fails if the page logged a JS exception or any response
 was `>= 400` (the `render` fixture in `tests/e2e/conftest.py`), which covers
@@ -187,7 +185,7 @@ Where each test ID is implemented (all passing).
 | `T-COMP-08` | `test_button_is_one_shot` | `test_button_one_shot_over_http` | | `test_basic.py::test_button` |
 | `T-COMP-09` | `test_pyplot_png` | | | `test_components.py::test_pyplot_renders_png_data_uri` |
 | `T-COMP-10` | `test_write_dataframe` | | | `test_components.py::test_write_dataframe_renders_table` |
-| `T-COMP-11` | `test_file_upload_states` | `test_file_upload_round_trip_and_remove`, `test_file_upload_path_traversal_is_sanitized` | | `test_components.py::test_file_upload_round_trips_filename_and_remove` |
+| `T-COMP-11` | `test_file_upload_states`, `test_file_upload_rejects_paths_outside_its_folder` | `test_file_upload_round_trip_and_remove`, `test_file_upload_path_traversal_is_sanitized`, `test_file_upload_value_cannot_be_forged`, `test_uploads_are_separated_per_session` | | `test_components.py::test_file_upload_round_trips_filename_and_remove` |
 | `T-COMP-12` | `test_set_primary_color` | | | |
 | `T-COMP-13` | `test_custom_component_on_hs_and_placeholder` | `test_custom_component_over_http` | | |
 | `T-HTTP-01` | | `test_get_returns_full_rendered_page` | `test_agent_workflow_over_real_http` | |
@@ -210,10 +208,12 @@ Where each test ID is implemented (all passing).
 | `T-UI-07` | | | | `test_ui.py::test_reload_resets_session` |
 | `T-CLI-01` | | | `test_script_path_with_spaces_and_custom_port` | |
 | `T-CLI-02` | | | `test_script_path_with_spaces_and_custom_port` | |
-| `T-CLI-03` | `test_cli.py::test_deploy_writes_dockerfile`, `test_deploy_refuses_to_overwrite` | | | |
+| `T-CLI-03` | `test_cli.py::test_deploy_writes_dockerfile`, `test_deploy_refuses_to_overwrite`, `test_deploy_quotes_paths_with_spaces` | | | |
 | `T-CLI-04` | `test_cli.py::test_eject_is_not_a_command` | | | |
 
-Also covered beyond the matrix: `hs` used outside a run raises a clear error,
+Also covered beyond the matrix: `hstream init` copies the packaged example,
+every public `hs` method is documented in `docs/features/components.md`,
+`hs` used outside a run raises a clear error,
 positional `default_value` is honoured, `hs.html`/`hs.grid` attributes, the
 yattag-compatible `hs.doc` API, and wrong HTTP methods return `405`.
 
@@ -225,7 +225,7 @@ yattag-compatible `hs.doc` API, and wrong HTTP methods return `405`.
 2. **`test_multiselect_submit_round_trips_selection`** (was `xfail`): checkboxes are named `new_value` and the form carries `hs_multiple`, so the view stores the checked list (`[]` when none). The test passes without the mark and now also checks unchecking all.
 3. **Fixed sleeps / body-wide asserts** in the old `tests/1_basic_test.py`: replaced by `tests/e2e/test_basic.py` with auto-retrying `expect(...)` scoped to `#hs-content` / `#hs-nav`.
 4. **Session-wide server for every run**: replaced by the session-scoped `live_server` fixture, used only by `tests/live` and `tests/e2e`.
-5. **Upload path traversal**: uploads are saved under their basename only.
+5. **Upload path traversal**: uploads are saved under their basename only, in a per-session folder, and `file_upload` only returns files from that folder.
 6. **`set_primary_color` leaked `"Test"`** and produced a broken selector for `for_theme="dark"`: both fixed.
 7. **`hstream deploy app.py` was broken**: `@click.argument("file", default=False)` made click parse the filename as a boolean. Found by `T-CLI-03`; the overwrite guard now also exits non-zero.
 8. **Components ignored positional / signature defaults**: e.g. `hs.number_input("N")` rendered `value="None"`. The wrapper now binds the call's arguments.

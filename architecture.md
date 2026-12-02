@@ -18,7 +18,7 @@ flowchart LR
     Client["Browser (htmx 4 innerMorph) or HTTP / LLM Agent"]
     Client -->|"GET / (full HTML page)"| Views["Django views (2 endpoints)"]
     Client -->|"POST /set_component_value (returns #hs-app HTML)"| Views
-    Views --> Session["Django session (component values)"]
+    Views --> Session["Signed-cookie session (component values)"]
     Views --> Runner["execute_user_script (compile + exec)"]
     Runner --> Facade["hs facade / SlotHandle"]
     Facade --> Tree["Per-request RenderTree (nav + main + slots)"]
@@ -59,7 +59,7 @@ sequenceDiagram
 
     Note over Client: Browser shows #spinner and disables the component that posted
     Client->>Django: POST /set_component_value?component_id=key (form data or file)
-    Django->>Session: Store the new value (or save the upload to ./tmp)
+    Django->>Session: Store the new value (or save the upload under ./tmp)
     Django->>Runner: Rerun the script with a fresh RenderTree
     Runner-->>Django: tree.render()
     Django-->>Client: 200 OK: #hs-app inner HTML
@@ -78,7 +78,8 @@ Defined in `hstream/django_server/hs/urls.py`:
 | `/set_component_value?component_id=<key>` | `POST` | Stores the value (see below), reruns the script. `400` without `component_id`. | `<nav class="container">…</nav><main class="container" id="hs-content">…</main>` |
 
 The stored value is, in order of precedence: an uploaded file named
-`new_value` (saved to `./tmp/<basename>`; the value is the basename); the list
+`new_value` (saved to `./tmp/<session folder>/<basename>`; the value is that
+path); the list
 of `new_value` fields when the form includes `hs_multiple` (multiselect, so
 "none checked" is `[]`); otherwise `new_value` from the body, falling back to
 `new_value` in the query string (buttons, checkboxes, nav items carry their
@@ -161,7 +162,17 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   by an error card with the exception and the failing lines of the user's file.
   The response is still `200` so htmx swaps it in.
 
-### 6. Frontend shell (`hstream/templates/format_html.html`)
+### 6. Sessions and uploads
+
+- Component values live in Django's **signed-cookie** session: no database, no
+  migrations, and any process can serve any request. The cookie is signed
+  with `SECRET_KEY` (tamper-proof) but not encrypted, and browsers cap it at
+  about 4 KB, so very large text inputs don't fit.
+- Uploads go to `./tmp/<random per-session folder>/<basename>`. `file_upload`
+  returns that path, and only if it points at a file in the current session's
+  folder, so a hand-made POST can't make a script open some other file.
+
+### 7. Frontend shell (`hstream/templates/format_html.html`)
 
 - Pico CSS v2 and htmx `4.0.0` from CDNs; no build step, no other JavaScript
   library.
@@ -195,12 +206,17 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 
 ## Deployment
 
-- `hstream run <file.py>` runs Django migrations (the session table), sets
-  `HS_FILE_TO_RUN` to the script's absolute path and starts `runserver`
-  (`0.0.0.0:$PORT` when `PORT` is set).
-- `hstream deploy <file.py>` writes a minimal `Dockerfile` that installs
-  `hstream` and runs `hstream run <file.py>`; it refuses to overwrite an
-  existing one.
+- `hstream run <file.py>` sets `HS_FILE_TO_RUN` to the script's absolute path
+  and starts Django's `runserver` (`0.0.0.0:$PORT` when `PORT` is set). There is
+  nothing to migrate.
+- Environment: `HS_SECRET_KEY` signs session cookies (without it each run makes
+  a random key, so sessions end on restart; set it in deploys and whenever
+  several processes serve one app). `HS_DEBUG=1` turns on Django's debug pages
+  (off by default; script errors are shown as error cards either way).
+- `hstream deploy <file.py>` writes a minimal `Dockerfile` (installs `hstream`,
+  `ENV PORT=8000`, exec-form `CMD ["hstream", "run", "<file.py>"]`) and refuses
+  to overwrite an existing one. `root/wsgi.py` is available for running under
+  a WSGI server such as Gunicorn instead.
 - Runtime dependencies: `django`, `yattag`, `markdown`, `click`.
 
 ---
@@ -220,5 +236,7 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 | `hstream/templates/error_html.html` | Error card. |
 | `hstream/django_server/hs/views.py` | `index`, `set_component_value`, `execute_user_script`. |
 | `hstream/django_server/hs/urls.py` | Routes for `/` and `/set_component_value`. |
-| `hstream/django_server/root/settings.py` | Embedded Django settings (SQLite sessions, CSRF middleware off, `ALLOWED_HOSTS = ["*"]`). |
+| `hstream/django_server/root/settings.py` | Embedded Django settings (signed-cookie sessions, no database, `DEBUG`/`SECRET_KEY` from env, CSRF middleware off, `ALLOWED_HOSTS = ["*"]`). |
+| `hstream/uploads.py` | Per-session upload folders under `./tmp/` and the check that `file_upload` only returns this session's files. |
 | `hstream/cli.py`, `hstream/run.py` | `hstream run`, `init`, `deploy`. |
+| `hstream/examples/example.py` | The app `hstream init` copies into the current directory. |

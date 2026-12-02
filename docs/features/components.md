@@ -36,10 +36,10 @@ Every component gets a key, used for its session value and its HTML ids
 | `hs.number_input(label, default_value=0)` | `int` or `float`; `default_value` when the box is empty. |
 | `hs.slider(label, minValue, maxValue, default_value=None)` | `int`/`float`; starts at `minValue` when no default is given. |
 | `hs.select_box(options, default_value=None)` | The selected option (the original object, not its string). |
-| `hs.multiselect(options, default_value=[])` | `list` of checked options; `[]` when none are checked. Submitted with its "submit" button. |
+| `hs.multiselect(options, default_value=None)` | `list` of checked options; `[]` when none are checked. Submitted with its "submit" button. |
 | `hs.checkbox(label, default_value=False)` | `bool`. |
-| `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. |
-| `hs.file_upload(label, accept="*")` | The uploaded file's name (saved to `./tmp/<name>`), or `None`. Shows a Remove button once a file is uploaded. |
+| `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container. |
+| `hs.file_upload(label, accept="*")` | The uploaded file's path, e.g. `tmp/3f2a…/data.csv` (pass it to `open()` / `pd.read_csv()`), or `None`. Each session's uploads go in their own folder under `./tmp/`, and only that folder's files are returned. Shows a Remove button once a file is uploaded. |
 
 ## Layout
 
@@ -52,7 +52,7 @@ tuples or keyword arguments (`klass=` for `class`):
 with hs.html("section", ("style", "width: 50%")):
     hs.markdown("Inside a section")
 
-with hs.grid():          # Pico CSS columns
+with hs.grid():  # Pico CSS columns
     hs.markdown("Left")
     hs.markdown("Right")
 ```
@@ -66,16 +66,16 @@ Reserves a spot in the page and returns a handle to fill it later. Any `hs`
 method called on the handle renders into the spot, **replacing** what it held:
 
 ```python
-status = hs.placeholder()        # reserved at the top
+status = hs.placeholder()  # reserved at the top
 hs.markdown("Working...")
 status.markdown("Step 1")
-status.markdown("Done")          # replaces "Step 1", still at the top
+status.markdown("Done")  # replaces "Step 1", still at the top
 
-with status:                     # several items, replacing the previous content
+with status:  # several items, replacing the previous content
     hs.markdown("Result")
     hs.button("Again")
 
-status.clear()                   # empty it
+status.clear()  # empty it
 ```
 
 A placeholder created inside `with hs.html(...)` stays inside that element even
@@ -97,6 +97,7 @@ render custom nav content:
 def brand():
     hs.markdown("**MyApp**")
 
+
 page = hs.nav([brand, "Home", "About"], default_value="Home", key="page")
 if page == "About":
     hs.markdown("About us")
@@ -115,7 +116,7 @@ with hs.nav_bar:
     if hs.button("Logout"):
         ...
 
-hs.nav_bar.markdown(f"{count} items")   # can be written at the end of the script
+hs.nav_bar.markdown(f"{count} items")  # can be written at the end of the script
 ```
 
 When a rerun writes nothing to the nav region it renders empty.
@@ -125,12 +126,14 @@ When a rerun writes nothing to the nav region it renders empty.
 ```python
 from hstream import component, hs
 
+
 @component
 def badge(self, label, key=None, **kwargs):
     with self.tag("span", ("class", "badge")):
         self.text(f"{label}: {kwargs['value']}")
     # Optional: format the stored value before it is returned to the script.
     return lambda value: value or "none"
+
 
 result = hs.badge("Status")
 ```

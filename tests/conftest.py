@@ -43,13 +43,13 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         for marker in _MARKERS_BY_DIR.get(_layer(item), ()):
             item.add_marker(marker)
-    # Fast layers first so they fail fast. It is also required: Playwright's
-    # sync API leaves an asyncio loop running, after which Django refuses
-    # database access (SynchronousOnlyOperation) in the in-process HTTP tests.
+    # Fast layers first, so a broken build fails in seconds.
     items.sort(
-        key=lambda item: _LAYER_ORDER.index(_layer(item))
-        if _layer(item) in _LAYER_ORDER
-        else len(_LAYER_ORDER)
+        key=lambda item: (
+            _LAYER_ORDER.index(_layer(item))
+            if _layer(item) in _LAYER_ORDER
+            else len(_LAYER_ORDER)
+        )
     )
 
 

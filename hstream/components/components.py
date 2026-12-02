@@ -1,11 +1,13 @@
 import inspect
 import types
 from functools import wraps
-from typing import Any, List
+from pathlib import Path
+from typing import Any, List, Optional
 from urllib.parse import quote
 
 from hstream.context import current_session, current_tree
 from hstream.tree import TagContext
+from hstream.uploads import is_own_upload
 
 
 def _post_url(key: str, new_value: Any = None) -> str:
@@ -251,7 +253,11 @@ class Components(ComponentsGeneric):
 
     @component_wrapper
     def multiselect(
-        self, label: List[str], default_value: List[str] = [], key: str = None, **kwargs
+        self,
+        label: List[str],
+        default_value: Optional[List[str]] = None,
+        key: str = None,
+        **kwargs,
     ) -> List[str]:
         """Dropdown of checkboxes; returns the list of checked options."""
 
@@ -284,8 +290,9 @@ class Components(ComponentsGeneric):
                                     ("checked", "" if option in selected else None),
                                 )
                                 self.text(str(option))
-                    with self.tag("button", ("type", "submit")):
-                        self.text("submit")
+                    with self.tag("li"):
+                        with self.tag("button", ("type", "submit")):
+                            self.text("submit")
         return to_list
 
     @component_wrapper
@@ -443,7 +450,7 @@ class Components(ComponentsGeneric):
             label (str): Label to display on the button.
             default_value (bool, optional): Value initially set on the button. Defaults to False.
             key (str, optional): Unique key for the component. Defaults to None.
-            full_width (bool, optional): Whether the button should take the full width of its container. Defaults to False.
+            full_width (bool, optional): Stretch the button to the full width of its container. Defaults to False.
 
         Returns:
             bool: True only on the run triggered by clicking it.
@@ -451,7 +458,8 @@ class Components(ComponentsGeneric):
         with self.tag(
             "button",
             ("id", key),
-            ("type", "submit" if full_width else "button"),
+            ("type", "button"),
+            ("style", "width: 100%" if full_width else None),
             ("hx-post", _post_url(key, "true")),
         ):
             self.text(label)
@@ -489,7 +497,7 @@ class Components(ComponentsGeneric):
     ):
         """Displays file upload input for user to upload files.
 
-        Uploads are saved to ``./tmp/<filename>``.
+        Each session's uploads are saved to their own folder under ``./tmp/``.
 
         Args:
             label (str): Label to display to user describing the file upload.
@@ -497,16 +505,22 @@ class Components(ComponentsGeneric):
             key (str, optional): Unique key for the component. Defaults to None.
 
         Returns:
-            str: Filename of uploaded file, or None if no file uploaded.
+            str: Path of the uploaded file (open it with ``open(path)``), or
+            None if no file is uploaded.
         """
+        session = current_session()
+
+        def to_path(x):
+            return x if is_own_upload(x, session) else None
+
+        path = to_path(kwargs.get("value"))
         with self.tag("label"):
             self.text(label)
 
-        filename = kwargs.get("value")
-        if filename and isinstance(filename, str):
+        if path:
             with self.tag("p"):
                 with self.tag("span"):
-                    self.text(f"Current file: {filename}")
+                    self.text(f"Current file: {Path(path).name}")
                 self.text(" ")
                 with self.tag(
                     "button",
@@ -525,4 +539,4 @@ class Components(ComponentsGeneric):
                 ("hx-encoding", "multipart/form-data"),
             )
 
-        return lambda x: str(x) if x else None
+        return to_path
