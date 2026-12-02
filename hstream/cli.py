@@ -17,10 +17,9 @@ def cli():
     "file",
     type=click.Path(),
 )
-def run(file=Path("./app.py")):
+def run(file):
     click.echo("Running server...")
-    file = Path(file)
-    run_server(file)
+    run_server(Path(file))
 
 
 @click.command()
@@ -46,8 +45,8 @@ def init():
 
 
 @click.command()
-@click.argument("file", default=False)
-def deploy(file=False):
+@click.argument("file", required=False)
+def deploy(file=None):
     if not file:
         file = click.prompt(
             "Enter the file containing the hstream app you want to deploy ",
@@ -58,10 +57,9 @@ def deploy(file=False):
             click.style("Dockerfile already exist - can't over write", fg="red"),
             err=True,
         )
-        return
-    else:
-        with open("Dockerfile", "w") as f:
-            f.write(DOCKERFILE.format(filename=file))
+        raise SystemExit(1)
+    with open("Dockerfile", "w") as f:
+        f.write(DOCKERFILE.format(filename=file))
 
     click.echo("Dockerfile created successfully")
     click.echo("""We recommend deploying on Railway using the below""")

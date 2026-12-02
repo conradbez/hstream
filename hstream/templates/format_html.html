@@ -2,33 +2,87 @@
 <html lang="en">
 
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.colors.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
-  <!-- htmx 4: morphing is built into core (innerMorph/outerMorph), so the
-       idiomorph extension is no longer needed. Pin the version deliberately
-       rather than tracking @latest so a major bump can't land unvalidated. -->
+  <!-- htmx 4: morphing (innerMorph) is built into core. Pinned deliberately so
+       a major bump can't land unvalidated. -->
   <script src="https://unpkg.com/htmx.org@4.0.0/dist/htmx.min.js"></script>
-  <script src="https://unpkg.com/hyperscript.org@0.9.13"></script>
-  <script type="text/javascript">
-    // htmx 4 dropped hx-disabled-elt (an htmx 2 attribute - the string doesn't
-    // appear in the 4.0.0 bundle at all). We still need it: while a script rerun
-    // is in flight, the inputs and buttons must be locked, or a user can queue
-    // overlapping /run_hs requests. So reimplement the slice of the htmx 2
-    // semantics we use, driven by the same attribute, against htmx 4's renamed
-    // (colon-namespaced) request events.
+  <style>
+    .htmx-indicator {
+      opacity: 0;
+      transition: opacity 500ms ease-in;
+    }
+
+    .htmx-request.htmx-indicator {
+      opacity: 1;
+    }
+
+    /* Everything written to the nav region sits on one row. */
+    #hs-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      width: 100%;
+    }
+
+    #hs-nav p {
+      margin: 0;
+    }
+
+    li[hx-post] {
+      cursor: pointer;
+    }
+
+    #hs-indicator {
+      position: fixed;
+      top: 0.5rem;
+      right: 0.5rem;
+      width: auto;
+      pointer-events: none;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Lives outside #hs-app so innerMorph never touches the indicator state. -->
+  <div id="hs-indicator">
+    <img id="spinner" class="htmx-indicator" src="https://htmx.org/img/bars.svg" alt="Loading" width="32" />
+  </div>
+
+  <!-- Every component POSTs to /set_component_value and gets #hs-app's new
+       inner HTML back. Requests are queued on #hs-app so they reach the server
+       one at a time and each sees the session the previous one saved. -->
+  <div id="hs-app"
+       hx-target:inherited="#hs-app"
+       hx-swap:inherited="innerMorph"
+       hx-indicator:inherited="#spinner"
+       hx-sync:inherited="#hs-app:queue all">{{ app_html }}</div>
+
+  <script>
     (function () {
-      var disabled = new Set();
-      var inFlight = 0;
+      var app = document.getElementById('hs-app');
+
+      // Pressing Enter in an input would submit an enclosing <form> natively
+      // (a full page load). Blur instead: that fires `change`, which is what
+      // text and number inputs post on.
+      window.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.nodeName === 'INPUT' && app.contains(e.target)) {
+          e.preventDefault();
+          e.target.blur();
+        }
+      }, true);
+
+      // While a component's POST is in flight, disable that component so it
+      // can't be submitted twice (a double-clicked button). Other components
+      // stay usable; their requests queue behind it. Disabling blurs the
+      // element, so remember focus + caret and restore them afterwards.
       var refocus = null;
 
-      function eltsToDisable(evt) {
-        var ctx = evt.detail && evt.detail.ctx;
-        var source = ctx && ctx.sourceElement;
-        var selector = source && source.getAttribute && source.getAttribute('hx-disabled-elt');
-        return selector ? document.querySelectorAll(selector) : [];
-      }
-
-      // Caret position isn't readable on every input type, so ask forgiveness.
       function caretOf(elt) {
         try {
           return { start: elt.selectionStart, end: elt.selectionEnd };
@@ -38,101 +92,32 @@
       }
 
       document.addEventListener('htmx:before:request', function (evt) {
-        var elts = eltsToDisable(evt);
-        if (!elts.length) return;
-        inFlight++;
-        var active = document.activeElement;
-        elts.forEach(function (elt) {
-          // Disabling the focused element blurs it, which would throw away the
-          // focus and caret that innerMorph is otherwise careful to preserve.
-          // Remember them so they can be restored once the request settles.
-          if (elt === active) {
-            var caret = caretOf(elt);
-            refocus = { elt: elt, start: caret.start, end: caret.end };
-          }
-          if (!elt.disabled) {
-            elt.disabled = true;
-            disabled.add(elt);
-          }
-        });
+        var source = evt.detail.ctx && evt.detail.ctx.sourceElement;
+        if (!source || !app.contains(source) || !('disabled' in source)) return;
+        if (source === document.activeElement) {
+          var caret = caretOf(source);
+          refocus = { elt: source, start: caret.start, end: caret.end };
+        }
+        source.disabled = true;
+        evt.detail.ctx.hsDisabled = source;
       });
 
       document.addEventListener('htmx:finally:request', function (evt) {
-        if (!eltsToDisable(evt).length) return;
-        // Only release once the last overlapping rerun has settled.
-        if (--inFlight > 0) return;
-        disabled.forEach(function (elt) { elt.disabled = false; });
-        disabled.clear();
-        if (refocus && refocus.elt.isConnected) {
-          refocus.elt.focus();
+        var source = evt.detail.ctx && evt.detail.ctx.hsDisabled;
+        if (!source) return;
+        source.disabled = false;
+        if (refocus && refocus.elt === source && source.isConnected) {
+          source.focus();
           if (refocus.start !== null) {
             try {
-              refocus.elt.setSelectionRange(refocus.start, refocus.end);
+              source.setSelectionRange(refocus.start, refocus.end);
             } catch (e) { /* input type without a caret */ }
           }
+          refocus = null;
         }
-        refocus = null;
       });
     })();
   </script>
-
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title></title>
-</head>
-
-<body>
-  <!-- Let's disable form submits (causing page reloads) on enter  -->
-  <script type="text/javascript">
-    window.addEventListener('keydown', function (e) {
-      if (e.keyIdentifier == 'U+000A' || e.keyIdentifier == 'Enter' || e.keyCode == 13) {
-        if (e.target.nodeName == 'INPUT') {
-          e.preventDefault()
-          e.srcElement.blur()
-          return false
-        }
-      }
-    }, true);
-    window.addEventListener('keydown', function (e) { if (e.keyIdentifier == 'U+000A' || e.keyIdentifier == 'Enter' || e.keyCode == 13) { if (e.target.nodeName == 'INPUT') { console.log("enter blocked so page doesn't reload"); return false; } } }, true);
-  </script>
-  <style>
-
-
-    .htmx-indicator {
-      opacity: 0;
-      transition: opacity 500ms ease-in;
-    }
-
-    .htmx-request .htmx-indicator {
-      opacity: 1
-    }
-
-    .htmx-request.htmx-indicator {
-      opacity: 1
-    }
-  </style>
-
-  <nav class="container">
-    <div id='hs-nav'></div>
-    <img id="spinner" class="htmx-indicator" src="https://htmx.org/img/bars.svg" />
-  </nav>
-  <script>
-    document.body.addEventListener("update_content_event", function (evt) {
-      console.log("update_content_event was triggered!");
-    })
-  </script>
-  <main class="container">
-    <div id="run_hs_dummy" hx-get="run_hs" hx-trigger="load delay:0ms, trigger_run_hs_event from:body"
-      hx-indicator="#spinner" hx-disabled-elt="input[type='text'], button"
-      hx-swap="none"
-      >
-
-    </div>
-    <div id="hs-content" hx-get="partial_or_full_html_content"
-      hx-trigger="load delay:50ms, trigger_run_hs_event from:body delay:200ms, update_content_event from:body delay:300ms"
-      hx-swap="innerMorph">
-    </div>
-  </main>
 </body>
 
 </html>

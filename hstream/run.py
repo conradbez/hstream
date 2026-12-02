@@ -1,19 +1,21 @@
 import os
+import subprocess
+import sys
 from pathlib import Path
-from typing import Dict
 
-import hstream
+DJANGO_DIR = Path(__file__).parent / "django_server"
 
 
-def run_server(
-    file: Path, other_paths: Dict[str, Path] = False, hs_root_path: str = "/"
-):
-    path_to_hstream_dir = os.path.dirname(os.path.abspath(hstream.__file__))
+def run_server(file: Path) -> None:
+    manage = str(DJANGO_DIR / "manage.py")
+    subprocess.run([sys.executable, manage, "migrate", "--verbosity", "0"], check=True)
 
-    os.system(f'python "{path_to_hstream_dir}/django_server/manage.py" migrate')
-    os.environ["HS_FILE_TO_RUN"] = str(file)
-    command = f'python "{path_to_hstream_dir}/django_server/manage.py" runserver'
-    if os.environ.get("PORT", False):
+    env = {**os.environ, "HS_FILE_TO_RUN": str(Path(file).resolve())}
+    command = [sys.executable, manage, "runserver"]
+    if os.environ.get("PORT"):
         print(f"found port in env, using port {os.environ['PORT']}")
-        command += f" 0.0.0.0:{os.environ['PORT']}"
-    os.system(command)
+        command.append(f"0.0.0.0:{os.environ['PORT']}")
+    try:
+        subprocess.run(command, env=env)
+    except KeyboardInterrupt:
+        pass

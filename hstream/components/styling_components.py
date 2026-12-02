@@ -1,4 +1,3 @@
-from string import Template
 from typing import Literal
 
 from hstream.components.components import ComponentsGeneric, component_wrapper
@@ -168,21 +167,20 @@ class StyledComponents(ComponentsGeneric):
         """
         Sets the primary color for the web app
 
-        Example: `set_primary_color('blue', 500)` or `set_primary_color('orange', 500)
+        Example: `hs.set_primary_color(color="blue", color_intensity=500)`
         """
         color_string = f"--pico-color-{color}-{str(color_intensity)}"
-
-        style = """
-        [data-theme=${for_theme}],
-            :root:not([data-theme=dark]) {
-            --pico-${attribute_to_style}: var(${chosen_color});
-            }
-            """
-        style = Template(style).substitute(
-            chosen_color=color_string,
-            attribute_to_style=attribute_to_style,
-            for_theme=for_theme,
-        )
+        declaration = f"--pico-{attribute_to_style}: var({color_string});"
+        if for_theme == "dark":
+            style = (
+                f"[data-theme=dark] {{ {declaration} }}\n"
+                "@media only screen and (prefers-color-scheme: dark) {\n"
+                f"  :root:not([data-theme]) {{ {declaration} }}\n"
+                "}"
+            )
+        else:
+            style = (
+                f"[data-theme=light], :root:not([data-theme=dark]) {{ {declaration} }}"
+            )
         with self.tag("style"):
-            self.text(style)
-        self.text("Test")
+            self.asis(style)

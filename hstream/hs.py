@@ -1,21 +1,36 @@
-from yattag import Doc
-
-# from hstream.components.text_input import text_input
 from hstream.components.components import Components
 from hstream.components.styling_components import StyledComponents
-
-
-class HSDoc(Doc):
-    class Tag(Doc.Tag):
-        def __exit__(self, tpe, value, traceback):
-            res = super().__exit__(tpe, value, traceback)
-            # set_session_var("hs_html", indent(self.doc.getvalue()))
-            return res
+from hstream.context import current_tree
+from hstream.tree import SlotHandle
 
 
 class hs(Components, StyledComponents):
-    def __init__(self) -> (HSDoc, HSDoc.tag, HSDoc.text):
-        self.doc, self.tag, self.text = HSDoc().tagtext()
+    """The ``hs`` facade users import.
 
-    def clear(self):
-        self.doc, self.tag, self.text = HSDoc().tagtext()
+    It holds no state: every call renders into the render tree of the request
+    that is currently running the script (see ``hstream.context``).
+    """
+
+    def placeholder(self) -> SlotHandle:
+        """Reserve a spot in the page to fill (and overwrite) later.
+
+        Example::
+
+            status = hs.placeholder()
+            hs.markdown("Below the status line")
+            status.markdown("Done!")       # renders above "Below the status line"
+            with status:                   # replaces the content with several items
+                hs.markdown("Step 2")
+                hs.button("Again")
+        """
+        tree = current_tree()
+        return SlotHandle(tree, tree.placeholder(), self)
+
+    # Streamlit name for the same thing.
+    empty = placeholder
+
+    @property
+    def nav_bar(self) -> SlotHandle:
+        """The page's nav region (``#hs-nav``): ``with hs.nav_bar: ...``."""
+        tree = current_tree()
+        return SlotHandle(tree, tree.nav, self)

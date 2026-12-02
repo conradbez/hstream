@@ -1,17 +1,19 @@
-import importlib
-import glob
-import os
+"""Browse the other demos from a nav bar: `hstream run demo/nav_bar.py`."""
+
+import runpy
+from pathlib import Path
 
 from hstream import hs
 
-files = glob.glob("./demo/*.py")
-for f in files:
-    if os.path.basename(f) == "example.py":
-        continue
+demo_dir = Path(__file__).parent
+demos = sorted(
+    p.name
+    for p in demo_dir.glob("*.py")
+    if p.name != Path(__file__).name and " " not in p.name
+)
 
-file = hs.nav([os.path.basename(f) for f in files[:4]], default_value="example.py")
+choice = hs.nav(demos, default_value="example.py", key="demo")
 
-
-importlib.import_module(f'demo.{file.split(".")[0]}')
-
-# exec(open(f'./demo/{file}').read())
+# run_path executes the demo on every rerun (an import would only run it once
+# per process) and its hs calls render into this request's page.
+runpy.run_path(str(demo_dir / choice))

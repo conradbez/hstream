@@ -1,103 +1,160 @@
-from functools import wraps
-from inspect import getframeinfo, stack
-from pathlib import Path
-from typing import List
+import inspect
 import types
+from functools import wraps
+from typing import Any, List
+from urllib.parse import quote
+
+from hstream.context import current_session, current_tree
+from hstream.tree import TagContext
 
 
-def component_wrapper(component_fucntion):
-    @wraps(component_fucntion)
-    def wrapped_component_function(self, *method_args, **method_kwargs):
-        # if we arn't provided a key let make one
-        key = method_kwargs.get("key", False)
-        if not key:
-            key = self.get_key_based_on_call(method_args)
-            method_kwargs["key"] = key
+def _post_url(key: str, new_value: Any = None) -> str:
+    url = f"/set_component_value?component_id={quote(str(key))}"
+    if new_value is not None:
+        url += f"&new_value={quote(str(new_value))}"
+    return url
+
+
+def _to_number(value, default):
+    if value is None or value == "":
+        return default
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    for cast in (int, float):
+        try:
+            return cast(value)
+        except (TypeError, ValueError):
+            pass
+    return default
+
+
+def component_wrapper(component_function):
+    """Turn a rendering function into an ``hs`` component.
+
+    The wrapper gives the component a key (the explicit ``key=`` or its
+    structural path in the render tree), looks its current value up in the
+    session, renders it inside ``<div id="container_for_<key>">`` and returns
+    the value, formatted by the function the component returns (if any).
+    """
+    signature = inspect.signature(component_function)
+    params = signature.parameters
+    var_kw = next(
+        (n for n, p in params.items() if p.kind is inspect.Parameter.VAR_KEYWORD),
+        None,
+    )
+
+    @wraps(component_function)
+    def wrapped_component_function(self, *args, **kwargs):
+        bound = signature.bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        arguments = bound.arguments
+        extra = arguments.setdefault(var_kw, {}) if var_kw else {}
+
+        def get(name):
+            return arguments.get(name) if name in params else extra.get(name)
+
+        tree = current_tree()
+        container = tree.open_component(get("key"))
+        if "key" in params:
+            arguments["key"] = container.key
+        elif var_kw:
+            extra["key"] = container.key
+
         value = self.component_value(
-            default_value=method_kwargs.get("default_value", None),
-            key=method_kwargs["key"],
+            default_value=get("default_value"), key=container.key
         )
-        method_kwargs["value"] = value
-        with self.tag(
-            "div",
-            ("id", f"container_for_{method_kwargs['key']}"),
-            ("hx-trigger", "none"),
-        ):
-            # each component should return a function that formats the user value stored in the session
-            # after sent back by htmx
-            user_input_formatting_fn = component_fucntion(
-                self, *method_args, **method_kwargs
-            )
-        # if there is no current value let subsitute the default value
+        if var_kw:
+            extra["value"] = value
 
-        if user_input_formatting_fn is not None:
-            return user_input_formatting_fn(value)
-        else:
-            # temporary while we get all components to return a function
-            return value
+        with TagContext(tree, container):
+            format_value = component_function(*bound.args, **bound.kwargs)
+
+        return format_value(value) if callable(format_value) else value
 
     return wrapped_component_function
 
 
 def component(component_function):
-    """
-    Decorator to register a function as a component in the HStream Components class.
-    """
+    """Register a function as a component: ``@component`` makes it ``hs.<name>``."""
     wrapped_func = component_wrapper(component_function)
     setattr(Components, component_function.__name__, wrapped_func)
     return wrapped_func
 
 
 class ComponentsGeneric:
-    def get_key_based_on_call(self, message):
-        """Displays a navigation bar with a list of items.
+    """The yattag-style builder API components (and users) render with.
 
-        Args:
-            label (List[str]): List of items to display in the navigation bar.
-            key (str, optional): Unique key for the component. Defaults to None.
-            default_value (Any, optional): Default value for the navigation bar. Defaults to None.
-        Concatenate the function's call line and arguments to get a key.
+    ``self.tag``, ``self.text`` and ``self.doc.asis`` keep working exactly as
+    they did when ``hs`` wrapped a ``yattag.Doc``, but write into the current
+    request's render tree.
+    """
 
-        * Gotcha * : Loop will be on the same line and therefore get the same key,
-                     we need the user to specify a key in that case.
-                     This case is not checked for at the moment.
-        """
-        for i in range(20):
-            # import ipdb; ipdb.set_trace()
-            inspect_caller = getframeinfo(stack()[i][0])
-            if "HS_STREAM_USER_FILE" in inspect_caller.filename:
-                call_signiture = (
-                    f"{Path(inspect_caller.filename).stem}, {inspect_caller.lineno}"
-                )
-                key = "".join(x for x in call_signiture if x.isalpha() or x.isnumeric())
-                return key
+    @property
+    def doc(self) -> "DocProxy":
+        return DocProxy()
+
+    def tag(self, *args, **kwargs) -> TagContext:
+        return current_tree().tag(*args, **kwargs)
+
+    def stag(self, *args, **kwargs) -> None:
+        current_tree().stag(*args, **kwargs)
+
+    def text(self, *strings) -> None:
+        current_tree().text(*strings)
+
+    def asis(self, *strings) -> None:
+        current_tree().asis(*strings)
 
     def component_value(self, default_value=None, key=None, **kwargs):
-        """Get the value of a component from the HS front end.
+        """The value the user last sent for ``key``, else ``default_value``."""
+        return current_session().get(key, default_value)
 
-        Args:
-            default_value (Any, optional): Default value the component returns before user enters value. Defaults to None.
-            key (str, optional): Unique key for the component. Defaults to None.
 
-        Returns:
-            Any: The value of the component.
-        """
-        # `_hs_session` is injected by the django view - it contains values the user has inputted and sent to
-        #  the django server
-        return _hs_session.get(key, default_value)  # noqa: F821
+class DocProxy:
+    """``hs.doc``: the subset of ``yattag.Doc`` HStream components use."""
+
+    def tag(self, *args, **kwargs) -> TagContext:
+        return current_tree().tag(*args, **kwargs)
+
+    def stag(self, *args, **kwargs) -> None:
+        current_tree().stag(*args, **kwargs)
+
+    def text(self, *strings) -> None:
+        current_tree().text(*strings)
+
+    def asis(self, *strings) -> None:
+        current_tree().asis(*strings)
+
+    def line(self, *args, **kwargs) -> None:
+        current_tree().line(*args, **kwargs)
+
+    def attr(self, *args, **kwargs) -> None:
+        current_tree().attr(*args, **kwargs)
+
+    def input(self, *args, **kwargs) -> None:
+        current_tree().stag("input", *args, **kwargs)
+
+    def select(self, *args, **kwargs) -> TagContext:
+        return current_tree().tag("select", *args, **kwargs)
+
+    def getvalue(self) -> str:
+        return current_tree().render()
 
 
 class Components(ComponentsGeneric):
+    def html(self, *args, **kwargs) -> TagContext:
+        """Raw HTML tag as a context manager: ``with hs.html("section"): ...``."""
+        return self.tag(*args, **kwargs)
+
+    def grid(self, *args, **kwargs) -> TagContext:
+        """Pico CSS grid: children are laid out in equal columns."""
+        return self.tag("div", ("class", "grid"), *args, **kwargs)
+
     @component_wrapper
     def markdown(self, text: str, key: str = None, **kwargs) -> None:
         import markdown
 
-        # import ipdb; ipdb.set_trace()
-        html = markdown.markdown(str(text))
-        with self.tag(
-            "div",
-        ):
-            self.doc.asis(html)
+        self.asis(markdown.markdown(str(text)))
 
     @component_wrapper
     def text_input(
@@ -105,7 +162,7 @@ class Components(ComponentsGeneric):
         label: str,
         default_value: str = "",
         key: str = None,
-        placeholder: str = False,
+        placeholder: str = None,
         **kwargs,
     ) -> str:
         """Displays text input for user to input text.
@@ -114,35 +171,28 @@ class Components(ComponentsGeneric):
             label (str): Label to display to user describing the text input.
             default_value (str, optional): Value initially entered into text box. Defaults to "".
             key (str, optional): Unique key for the component. Defaults to None.
-            placeholder (str, optional): Placeholder text for the input box. Defaults to False.
+            placeholder (str, optional): Placeholder text for the input box. Defaults to None.
 
-        Returns:
-            str: Text inputted by user.
         Returns:
             str: Text inputted by user.
         """
+        value = "" if kwargs["value"] is None else str(kwargs["value"])
         with self.tag("label"):
             self.text(label)
-        with self.tag(
+        self.stag(
             "input",
             ("name", "new_value"),
-            ("hx-post", f"/set_component_value?component_id={key}"),
-            ("hx-swap", "none"),
+            ("hx-post", _post_url(key)),
             ("type", "text"),
-        ):
-            if kwargs["value"]:
-                self.doc.attr(value=str(kwargs["value"]))
-            elif placeholder:
-                self.doc.attr(placeholder=placeholder)
-        return lambda x: str(x)
-
-    def html(self, *args, **kwargs):
-        return self.tag(*args, **kwargs)
+            ("value", value),
+            ("placeholder", placeholder or None),
+        )
+        return lambda x: "" if x is None else str(x)
 
     @component_wrapper
     def number_input(
         self, label: str, default_value: int = 0, key: str = None, **kwargs
-    ) -> str:
+    ):
         """Displays number input for user to input a number.
 
         Args:
@@ -151,26 +201,24 @@ class Components(ComponentsGeneric):
             key (str, optional): Unique key for the component. Defaults to None.
 
         Returns:
-            str: Number inputted by user.
-        Returns:
-            str: text inputted by user
+            int | float: Number inputted by user (``default_value`` if empty).
         """
+        value = _to_number(kwargs["value"], default_value)
         with self.tag("label"):
             self.text(label)
-        with self.tag(
+        self.stag(
             "input",
             ("name", "new_value"),
-            ("hx-post", f"/set_component_value?component_id={key}"),
-            ("hx-trigger", "focusout"),
+            ("hx-post", _post_url(key)),
             ("type", "number"),
-            ("value", str(kwargs["value"])),
-        ):
-            pass
+            ("value", "" if value is None else str(value)),
+        )
+        return lambda x: _to_number(x, default_value)
 
     @component_wrapper
     def select_box(
         self, label: List[str], default_value: str = None, key: str = None, **kwargs
-    ) -> str:
+    ):
         """Dropdown component for user to select from a list of options.
 
         Args:
@@ -179,111 +227,66 @@ class Components(ComponentsGeneric):
             key (str, optional): Unique key for the component. Defaults to None.
 
         Returns:
-            str: Selected value.
+            The selected option (``default_value`` before the user picks one).
         """
-        # HStream developer note: The default value logic is handled by the `@component_wrapper`
-        with self.doc.select(
+        current = kwargs["value"]
+        with self.tag(
+            "select",
             ("name", "new_value"),
-            ("hx-post", f"/set_component_value?component_id={key}"),
+            ("hx-post", _post_url(key)),
         ):
-            for value in label:
+            for option in label:
+                selected = current is not None and str(current) == str(option)
                 with self.tag(
                     "option",
-                    ("value", value),
+                    ("value", str(option)),
+                    ("selected", "" if selected else None),
                 ):
-                    if kwargs["value"] == value:
-                        self.doc.attr(selected="")
+                    self.text(str(option))
 
-                    self.text(str(value))
+        def to_option(x):
+            return next((o for o in label if str(o) == str(x)), x)
 
-    # @component_wrapper
-    # def multiselect(
-    #     self, label: List[str], default_value: List[int] = [], key: str = None, **kwargs
-    # ) -> List[int]:
-    #     """
-    #     """Dropdown component for user to select multiple options from a list.
-
-    #     Args:
-    #         label (List[str]): Options to display to user.
-    #         default_value (List[int], optional): Values to select when component loads the first time. Defaults to [].
-    #         key (str, optional): Unique key for the component. Defaults to None.
-
-    #     Returns:
-    #         List[int]: Selected values.
-    # #     """
-
-    #     assert type(label) == type([]) and type(default_value) == type(
-    #         []
-    #     ), "multiselect requires a list of options and a list of default values"
-
-    #     # HStream developer note: The default value logic is handled by the `@component_wrapper`
-    #     if type(kwargs["value"]) == type(""):
-    #         # the frontend returns the value as a string of comma seperated values
-    #         currently_selected_values = kwargs["value"].split(",")
-    #     elif type(kwargs["value"]) == type([]):
-    #         currently_selected_values = kwargs["value"]
-    #     else:
-    #         raise "multi select current value seems corrupted"
-
-    #     with self.doc.select(
-    #         ("name", "new_value"),
-    #         ("id", key),
-    #         ("hx-post", f"/set_component_value?component_id={key}"),
-    #         ("multiple", ""),
-    #         # transform the multiselect value into a list of selected indexes like "1,2,7"
-    #         # ("hx-vals", "js:{"+key+" : "+js_to_get_all_select_values+"}"),
-    #         ("hx-trigger", "focusout"),
-    #     ):
-    #         for value in label:
-    #             assert not "," in value, "multiselect options can't contain commas"
-    #             with self.tag(
-    #                 "option",
-    #                 ("value", value),
-    #                 ("selected", "") if value in currently_selected_values else "",
-    #             ):
-    #                 self.text(value)
-
-    #     return lambda x: [x] if type(x) == type("") else x
+        return to_option
 
     @component_wrapper
     def multiselect(
-        self, label: List[str], default_value: List[int] = [], key: str = None, **kwargs
-    ) -> List[int]:
-        with self.tag(
-            "form",
-            ("id", key),
-            ("hx-post", f"/set_component_value?component_id={key}"),
-            # ("hx-trigger", "click from:input[type=checkbox]"),
-        ):
-            with self.tag(
-                "details",
-                ("class", "dropdown"),
-                ("name", "new_value"),
-                ("multiple", ""),
-            ):
+        self, label: List[str], default_value: List[str] = [], key: str = None, **kwargs
+    ) -> List[str]:
+        """Dropdown of checkboxes; returns the list of checked options."""
+
+        def to_list(x):
+            if isinstance(x, (list, tuple)):
+                return list(x)
+            return [] if x in (None, "") else [x]
+
+        selected = to_list(kwargs["value"])
+        with self.tag("form", ("id", key), ("hx-post", _post_url(key))):
+            # Tells the server to store the checked values as a list, so
+            # unchecking everything is stored as [] rather than "no value".
+            self.stag(
+                "input", ("type", "hidden"), ("name", "hs_multiple"), ("value", "1")
+            )
+            with self.tag("details", ("class", "dropdown")):
                 with self.tag("summary", ("style", "overflow:hidden;")):
-                    for v in kwargs["value"]:
+                    for v in selected:
                         with self.tag("kbd"):
-                            self.text(v)
+                            self.text(str(v))
                 with self.tag("ul"):
                     with self.tag("li"):
                         for option in label:
                             with self.tag("label"):
-                                checked = (
-                                    ("checked", "")
-                                    if option in kwargs["value"]
-                                    else ("not_checked", "")
-                                )
-                                self.doc.input(
-                                    ("name", option),
+                                self.stag(
+                                    "input",
+                                    ("name", "new_value"),
                                     ("type", "checkbox"),
-                                    ("value", option),
-                                    checked,
+                                    ("value", str(option)),
+                                    ("checked", "" if option in selected else None),
                                 )
-                                self.text(option)
+                                self.text(str(option))
                     with self.tag("button", ("type", "submit")):
                         self.text("submit")
-        return lambda x: list(x.keys()) if isinstance(x, dict) else x
+        return to_list
 
     @component_wrapper
     def slider(
@@ -294,88 +297,68 @@ class Components(ComponentsGeneric):
         default_value: int = None,
         key: str = None,
         **kwargs,
-    ) -> str:
+    ):
         """Displays a slider for user to input a value within a range.
 
         Args:
             label (str): Label to display to user describing the slider.
             minValue (int): Minimum value of the slider.
             maxValue (int): Maximum value of the slider.
-            default_value (int, optional): Value initially set on the slider. Defaults to None.
+            default_value (int, optional): Value initially set on the slider. Defaults to ``minValue``.
             key (str, optional): Unique key for the component. Defaults to None.
 
         Returns:
-            str: Value selected by user.
+            int | float: Value selected by user.
         """
+        fallback = minValue if default_value is None else default_value
+        value = _to_number(kwargs["value"], fallback)
         with self.tag("label", ("for", key)):
             self.text(label)
-        with self.tag(
+        self.stag(
             "input",
             ("name", "new_value"),
             ("id", key),
             ("type", "range"),
-            ("value", str(kwargs["value"])),
+            ("value", str(value)),
             ("min", minValue),
             ("max", maxValue),
-            ("hx-post", f"/set_component_value?component_id={key}"),
-        ):
-            pass
+            ("hx-post", _post_url(key)),
+        )
+        return lambda x: _to_number(x, fallback)
+
+    def nav(self, label: List[str], key: str = None, default_value=None, **kwargs):
+        """Navigation bar rendered in the page's nav region (``#hs-nav``).
+
+        Args:
+            label (list): Item names (strings), or functions that render
+                custom nav content with other ``hs`` calls.
+            key (str, optional): Unique key for the component.
+            default_value (str, optional): Item selected before any click.
+
+        Returns:
+            str: The selected item.
+        """
+        tree = current_tree()
+        tree.push(tree.nav)
+        try:
+            return self._nav(label, key=key, default_value=default_value, **kwargs)
+        finally:
+            tree.pop(tree.nav)
 
     @component_wrapper
-    def nav(
-        self,
-        label: List[str],
-        key: str = None,
-        default_value=None,
-        **kwargs,
-    ):
-        hyperscript = """
-        on load log #hs-nav then
-        if #nav-content in #hs-nav exists
-            remove #nav-content in #hs-nav
-        end then
-        remove @_ from #nav-content
-        put me into #hs-nav then
-        set @style to display:block
-                """
-
-        with self.tag(
-            "header",
-            ("id", "nav-content"),
-            ("_", hyperscript),
-            (
-                "style",
-                "display:none",
-            ),  # so when this is first inserted the visitors screen doesn't jump
-            ("visibility", "hidden"),
-        ):
-            with self.tag(
-                "nav",
-            ):
-                with self.tag("ul"):
-                    for item in label:
-
-                        if isinstance(item, types.FunctionType):
-                            # handle functions
-                            item()
-
-                        elif isinstance(item, str):
-                            # handle string navs
-                            "grey" if kwargs["value"] == item else ""
+    def _nav(self, label, key=None, default_value=None, **kwargs):
+        with self.tag("nav"):
+            with self.tag("ul"):
+                for item in label:
+                    if isinstance(item, types.FunctionType):
+                        item()
+                    elif isinstance(item, str):
+                        current = kwargs["value"] == item
+                        with self.tag("li", ("hx-post", _post_url(key, item))):
                             with self.tag(
-                                "li",
-                                ("hx-trigger", "click"),
-                                (
-                                    "hx-post",
-                                    f"/set_component_value?component_id={key}&new_value={item}",
-                                ),
-                                ("hx-swap", "none"),
+                                "a", ("aria-current", "page" if current else None)
                             ):
-                                with self.tag(
-                                    "a",
-                                    # ("style", f"color:{color}"),
-                                ):
-                                    self.text(str(item))
+                                self.text(item)
 
     @component_wrapper
     def pyplot(self, fig, height="200px", key: str = None, **kwargs) -> None:
@@ -386,8 +369,6 @@ class Components(ComponentsGeneric):
             height (str, optional): Height of the plot. Defaults to "200px".
             key (str, optional): Unique key for the component. Defaults to None.
 
-        Returns:
-            None.
         Example::
             import matplotlib.pyplot as plt
             import numpy as np
@@ -397,26 +378,19 @@ class Components(ComponentsGeneric):
             ax.plot(x,y)
             hs.pyplot(fig, key='myplot')
         """
-
         import io
         from base64 import b64encode
 
-        stringIObytes = io.BytesIO()
-        fig.savefig(stringIObytes, format="png")
-        stringIObytes.seek(0)
-        base64_data = b64encode(stringIObytes.read())
-        base64_data = base64_data.decode("utf-8")
-
-        with self.tag(
+        buffer = io.BytesIO()
+        fig.savefig(buffer, format="png")
+        base64_data = b64encode(buffer.getvalue()).decode("utf-8")
+        self.stag(
             "img",
             ("src", f"data:image/png;base64,{base64_data}"),
             ("alt", "Graph"),
-            (
-                "height",
-                height,
-            ),  # we set the height manually so swapping images doesn't cause a page jump (due to size 100 -> 0 -> 100)
-        ):
-            pass
+            # Fixed height so swapping images doesn't make the page jump.
+            ("height", height),
+        )
 
     @component_wrapper
     def checkbox(
@@ -425,7 +399,7 @@ class Components(ComponentsGeneric):
         default_value: bool = False,
         key: str = None,
         **kwargs,
-    ) -> str:
+    ) -> bool:
         """Displays a checkbox for user to input a boolean value.
 
         Args:
@@ -434,35 +408,25 @@ class Components(ComponentsGeneric):
             key (str, optional): Unique key for the component. Defaults to None.
 
         Returns:
-            str: Boolean value inputted by user.
+            bool: Whether the box is checked.
         """
 
-        def bool_checker_format_fn(user_checkbox_value):
-            return str(user_checkbox_value).lower() == "true"
+        def to_bool(x):
+            return str(x).lower() == "true"
 
-        value = bool_checker_format_fn(kwargs["value"])
+        value = to_bool(kwargs["value"])
         with self.tag("label", ("for", key)):
-            with self.tag(
+            # An unchecked box submits nothing, so the URL carries the value a
+            # click switches to. That also tells an HTTP client what it does.
+            self.stag(
                 "input",
                 ("id", key),
                 ("type", "checkbox"),
-                (
-                    "checked" if value else "notchecked",
-                    "",
-                ),
-                # annoyingly a blank checkbox is not sent back in a submit event,
-                # so we attach the state of the checkbox here
-                # https://htmx.org/attributes/hx-vals/, https://github.com/bigskysoftware/htmx/issues/894
-                ("hx-vals", "js:{new_value: event.srcElement.checked}"),
-                ("hx-post", f"/set_component_value?component_id={key}"),
-                # (
-                #     "hx-get",
-                #     f"/set_component_value/?component_id={key}&new_value={not value}",
-                # ),
-            ):
-                pass
+                ("checked", "" if value else None),
+                ("hx-post", _post_url(key, "false" if value else "true")),
+            )
             self.text(label)
-        return bool_checker_format_fn
+        return to_bool
 
     @component_wrapper
     def button(
@@ -482,26 +446,23 @@ class Components(ComponentsGeneric):
             full_width (bool, optional): Whether the button should take the full width of its container. Defaults to False.
 
         Returns:
-            bool: True if the button is clicked, otherwise False.
+            bool: True only on the run triggered by clicking it.
         """
         with self.tag(
             "button",
             ("id", key),
-            ("type", "submit") if full_width else ("type", "button"),
-            ("hx-trigger", "click"),
-            ("hx-post", f"/set_component_value?component_id={key}&new_value=true"),
-            ("hx-swap", "none"),
+            ("type", "submit" if full_width else "button"),
+            ("hx-post", _post_url(key, "true")),
         ):
             self.text(label)
 
-        _hs_session[  # noqa: F821
-            key
-        ] = False  # set the button back to false after it has been clicked
-        return lambda s: True if s in ["True", "true", True] else False
+        # One-shot: a click is True for the run it triggers, then resets.
+        session = current_session()
+        if session.get(key):
+            session[key] = False
+        return lambda s: s in ["True", "true", True]
 
-    def grid(self, *args, **kwargs):
-        return self.tag("div", ("class", "grid"), *args, **kwargs)
-
+    @component_wrapper
     def write_dataframe(self, df, key: str = None, striped=False, **kwargs) -> None:
         """Writes a dataframe to the web front end.
 
@@ -509,20 +470,14 @@ class Components(ComponentsGeneric):
             df (pd.DataFrame): Dataframe to write to the web front end.
             key (str, optional): Unique key for the component. Defaults to None.
             striped (bool, optional): Whether to add striped styling to the table. Defaults to False.
-
-        Returns:
-            None
         """
-        with self.tag(
-            "div",
-            klass="overflow-auto",
-        ):
-            html = (
-                df.to_html(classes="", border="", justify="unset")
-                .replace('style="text-align: unset;"', "")
-                .replace('class="dataframe"', f'class="{striped}"')
-            )
-            self.doc.asis(html)
+        html = (
+            df.to_html(classes="", border="", justify="unset")
+            .replace(' style="text-align: unset;"', "")
+            .replace(' class="dataframe"', ' class="striped"' if striped else "")
+        )
+        with self.tag("div", klass="overflow-auto"):
+            self.asis(html)
 
     @component_wrapper
     def file_upload(
@@ -531,8 +486,10 @@ class Components(ComponentsGeneric):
         accept: str = "*",
         key: str = None,
         **kwargs,
-    ) -> str:  # Now returns filename string instead of bytes
+    ):
         """Displays file upload input for user to upload files.
+
+        Uploads are saved to ``./tmp/<filename>``.
 
         Args:
             label (str): Label to display to user describing the file upload.
@@ -545,38 +502,27 @@ class Components(ComponentsGeneric):
         with self.tag("label"):
             self.text(label)
 
-        # Check if we have a filename
-        has_file = kwargs.get("value") and isinstance(kwargs["value"], str)
-
-        if has_file:
-            # Show current file info with option to clear
-            with self.tag(
-                "div",
-                style="margin: 5px 0; padding: 10px; background-color: #f0f0f0; border-radius: 3px; display: flex; justify-content: space-between; align-items: center;",
-            ):
+        filename = kwargs.get("value")
+        if filename and isinstance(filename, str):
+            with self.tag("p"):
                 with self.tag("span"):
-                    self.text(f"Current file: {kwargs['value']}")
+                    self.text(f"Current file: {filename}")
+                self.text(" ")
                 with self.tag(
                     "button",
-                    ("hx-post", f"/set_component_value?component_id={key}"),
-                    ("hx-vals", '{"new_value": null}'),
-                    ("hx-swap", "none"),
                     ("type", "button"),
-                    style="background-color: #ff4444; color: white; border: none; padding: 5px 10px; border-radius: 3px; cursor: pointer;",
+                    ("class", "secondary"),
+                    ("hx-post", _post_url(key, "")),
                 ):
                     self.text("Remove")
         else:
-            # Show file input only when no file is present
-            with self.tag(
+            self.stag(
                 "input",
                 ("name", "new_value"),
-                ("hx-post", f"/set_component_value?component_id={key}"),
-                ("hx-swap", "none"),
                 ("type", "file"),
                 ("accept", accept),
+                ("hx-post", _post_url(key)),
                 ("hx-encoding", "multipart/form-data"),
-            ):
-                pass
+            )
 
-        # Return the filename directly
         return lambda x: str(x) if x else None

@@ -9,7 +9,6 @@ dependencies = [
     "click>=8.1.7",
     "yattag>=1.15.2",
     "markdown>=3.6",
-    "beautifulsoup4>=4.12",
     "django>=5.0.6",
 ]
 
@@ -36,6 +35,16 @@ dev-dependencies = [
     "playwright>=1.43.0",
     "pytest-rerunfailures>=14.0",
     "matplotlib>=3.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Markers are applied by directory in tests/conftest.py.
+markers = [
+    "unit: pure Python, no Django or server (milliseconds)",
+    "http: in-process Django test Client, no server or browser",
+    "live: real `hstream run` process over plain HTTP",
+    "e2e: needs a running server (live HTTP and Playwright browser tests)",
 ]
 
 [build-system]
