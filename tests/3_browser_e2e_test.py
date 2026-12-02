@@ -43,7 +43,8 @@ def built_app(tmp_path, script):
             return route.fulfill(status=405, body="not served")
         route.fulfill(
             body=path.read_bytes(),
-            content_type=mimetypes.guess_type(str(path))[0] or "application/octet-stream",
+            content_type=mimetypes.guess_type(str(path))[0]
+            or "application/octet-stream",
         )
 
     with sync_playwright() as p:
@@ -77,7 +78,9 @@ hs.markdown(f"select={s}")
         page.evaluate("window._marker = document.querySelector('input[type=text]')")
         page.click("#btn")
         expect(container).to_contain_text("BUTTON WAS CLICKED", timeout=TIMEOUT)
-        assert page.evaluate("window._marker === document.querySelector('input[type=text]')")
+        assert page.evaluate(
+            "window._marker === document.querySelector('input[type=text]')"
+        )
 
         page.select_option("select", "b")
         expect(container).to_contain_text("select=b", timeout=TIMEOUT)

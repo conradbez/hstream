@@ -115,7 +115,9 @@ def deploy(file=False):
 
 @click.command()
 @click.argument("file", type=click.Path(exists=True, dir_okay=False))
-@click.option("-o", "--out", default="dist", show_default=True, help="Output directory.")
+@click.option(
+    "-o", "--out", default="dist", show_default=True, help="Output directory."
+)
 @click.option(
     "-r",
     "--requirement",

@@ -54,7 +54,9 @@ def test_auto_keys_come_from_user_file_lines():
 
 
 def test_errors_keep_partial_output_and_are_escaped():
-    html = runtime.run_script("from hstream import hs\nhs.markdown('before')\nraise ValueError('<b>')")
+    html = runtime.run_script(
+        "from hstream import hs\nhs.markdown('before')\nraise ValueError('<b>')"
+    )
     assert "before" in html
     assert "ValueError" in html and "&lt;b&gt;" in html
 
