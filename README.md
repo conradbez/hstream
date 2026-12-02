@@ -4,7 +4,7 @@ Convert your script to interactive python web app like so:
 
     user_said = hs.text_input("What would you like to say:")
 
-Powered by [Django](https://github.com/django/django) + [htmx](https://github.com/bigskysoftware/htmx) enables easy app ejection to scale/extend once you've outgrown HStream. Inspired by [Streamlit](https://github.com/streamlit/streamlit).
+Powered by [Django](https://github.com/django/django) + [htmx](https://github.com/bigskysoftware/htmx) for simple, plain-HTML Python web apps that deploy anywhere Django can—with minimal dependencies. Inspired by [Streamlit](https://github.com/streamlit/streamlit).
 
 ## Usage
 
@@ -18,23 +18,18 @@ Powered by [Django](https://github.com/django/django) + [htmx](https://github.co
 
 ## Motivation
 
-Write beautiful user interfaces that enable quick iteration for Proof-of-Concept (PoC) python scripts, without the need to start over when we go to production.
+Write clean interactive web UIs directly from linear Python scripts—easy for both humans and LLM agents to build, inspect, and deploy anywhere Django runs, without heavy frontend build chains or non-standard runtimes.
 
-Love Streamlit but:
-
-- impossible to customise beyond PoC phase
-- hard to reason about when extending and deploying
-- non-standard approach doesn't play nicely with existing ecosystems
-
-H-(html)-Stream is built with semantic html, Django and htmx to provide a fast and simple framework for rapid web app development that follows traditional frontend/server architecture (or at least follow it closer than Streamlit).
+See [motivation.md](./motivation.md) for the full rationale and design principles, and [architecture.md](./architecture.md) for how HStream works under the hood.
 
 ## Some features that excite us
 
-- [Eject to a Django (traditional web app)](docs/features/eject.md)
+- Easy deployment anywhere Django runs (`hstream deploy` generates a minimal Dockerfile)
 - [Run entirely in the browser with Pyodide - no server](docs/features/browser.md): `hstream build example.py --serve`
-- Display pandas dataframes, plots, markdown and more! [see supported components](docs/features/components.md)
+- Plain semantic HTML + htmx over HTTP (inspectable, styleable, and easy for LLM agents to interact with)
+- Display pandas dataframes, plots, markdown, file uploads, and more! [see supported components](docs/features/components.md)
 
-[Some examples]((./demo))
+[Some examples](./demo)
 
 ## Technologies
 
