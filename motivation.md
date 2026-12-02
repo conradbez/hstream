@@ -32,7 +32,7 @@ Underneath that script API:
 - **Django** handles routing, sessions, and the HTTP request/response lifecycle—so HStream deploys anywhere Django can deploy (a single container, Railway, Fly, Render, a VM, etc.) with no exotic runtime requirements.
 - **htmx (v4 `innerMorph`)** handles interactivity over plain HTTP—no custom WebSocket state engine, no Node/JS build step, no bundled SPA runtime.
 - **Semantic HTML (`yattag`) + classless CSS (`Pico`)** produce clean, readable markup that looks good out of the box and can be customized directly inline (`with hs.html("section"):`, swappable stylesheets, CSS variables, or custom `@component` helpers).
-- **Minimal dependencies.** Core runtime dependencies are just `django`, `yattag`, `markdown`, `beautifulsoup4`, and `click`.
+- **Minimal dependencies.** Core runtime dependencies are just `django`, `yattag`, `markdown`, and `click`.
 
 ---
 

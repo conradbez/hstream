@@ -30,13 +30,17 @@ jobs:
       run: |
         uv run pre-commit run --all-files
 
+    - name: Fast tests (unit + in-process HTTP)
+      run: |
+        uv run pytest -m "not e2e"
+
     - name: Install Playwright browsers
       run: |
-        uv run playwright install
+        uv run playwright install --with-deps chromium
 
-    - name: Run tests
+    - name: End-to-end tests (live HTTP + Playwright)
       run: |
-        uv run pytest --reruns 3 || echo "::warning::Some tests failed but continuing CI" # githubs playwright sometimes fails
+        uv run pytest -m e2e --reruns 2
 
   publish:
     needs: test

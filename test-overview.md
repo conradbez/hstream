@@ -1,6 +1,6 @@
 # Test Overview (`test-overview.md`)
 
-Testing strategy, test matrix, and specific edge cases for HStream's target architecture ([`target-architecture.md`](./target-architecture.md)).
+Testing strategy, test matrix, and specific edge cases for HStream's architecture ([`architecture.md`](./architecture.md)).
 
 Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / plain HTTP clients**, the test suite is deliberately layered across **4 strategies** instead of pushing everything through slow Playwright tests.
 
@@ -12,7 +12,7 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | :--- | :--- | :--- | :--- | :--- |
 | **1. Unit** | `pytest` (pure Python, no Django/server) | ~ms | `RenderTree`, `Slot`, `TagNode`, `SlotHandle`, `ContextVar` isolation, structural path IDs, duplicate-key errors, component HTML escaping & formatting functions, custom `@component`. | HTTP routing, Django sessions, htmx DOM morphing. |
 | **2. In-Process HTTP** | `pytest` + Django `Client` (no subprocess, no browser) | ~10ms/test | Exact HTTP contract (`GET /`, `POST /set_component_value`), session persistence & reset, multipart file uploads, error cards, concurrent sessions, and **LLM-agent plain-HTML round-trips**. | Real browser JS/htmx 4 behavior, focus/caret, CSS visibility, CLI startup. |
-| **3. Live HTTP / `curl`** | `curl` (or `urllib`/`httpx`) against real `hstream run` process | ~1–2s | End-to-end CLI startup (`hstream run`, `PORT`, paths with spaces), real cookie-jar round-trips, plain-HTML self-describing agent workflow with **zero JavaScript**. | Browser DOM morphing, focus preservation, visual layout. |
+| **3. Live HTTP / `curl`** | `urllib` (cookie jar) against a real `hstream run` process | ~1–2s | End-to-end CLI startup (`hstream run`, `PORT`, paths with spaces), real cookie-jar round-trips, plain-HTML self-describing agent workflow with **zero JavaScript**. | Browser DOM morphing, focus preservation, visual layout. |
 | **4. Browser E2E** | `pytest` + Playwright Chromium against real server | ~2–5s/test | Real htmx 4 `innerMorph` behavior, focus & caret preservation, Enter-key submit blocking, `#spinner` indicator, in-flight input locking, `#hs-nav` visibility, file picker, matplotlib PNG rendering, zero JS errors. | Fast granular unit edge cases (too slow to duplicate here). |
 
 ---
@@ -93,7 +93,7 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-UI-02` | Unfocused input preserves value across unrelated swap | Playwright | User types in input A (not yet submitted), clicks button B → `innerMorph` updates output without wiping input A's typed value. |
 | `T-UI-03` | Pressing `Enter` inside `<form><input>` does not reload page | Playwright | `Enter` blurs/submits via htmx rather than triggering native browser navigation (verify `window.__marker` set before Enter still exists after). |
 | `T-UI-04` | `#spinner` shows during slow script and hides after | Playwright | Script with `time.sleep(0.8)` → clicking button makes `#spinner` visible (`opacity: 1` / `.htmx-request`) while in flight, then hidden once response morphs; `#spinner` DOM node is not destroyed by morph. |
-| `T-UI-05` | In-flight input/button locking prevents double-submit | Playwright | During a slow `0.8s` button handler, inputs/buttons are `disabled` while POST is in flight and re-enabled once settled. |
+| `T-UI-05` | In-flight locking prevents double-submit | Playwright | During a slow `0.8s` button handler, the button that posted is `disabled` while its POST is in flight and re-enabled once settled; a double-click sends one POST. Other inputs stay enabled and their requests queue behind it (`hx-sync` on `#hs-app`), so typing then clicking a button posts both. |
 | `T-UI-06` | Zero JS console errors & no 404 asset requests | Playwright | Attach `page.on("pageerror")` and `page.on("response")` listeners across E2E tests to catch broken CDN URLs, missing htmx 4 attrs, or JS exceptions automatically. |
 | `T-UI-07` | Browser reload (`page.reload()`) resets session cleanly | Playwright | Enter value, confirm rendered, `page.reload()`, confirm app returns to default value. |
 
@@ -133,11 +133,100 @@ rm -f "$COOKIE_JAR"
 
 ---
 
-## Current Test Suite Gaps & Known Bugs to Address During Migration
+## Running the Suite
 
-1. **`tests/2_components_test.py` (`test_nav_is_visible_to_the_user`)**: Currently `xfail` due to broken `hyperscript` relocation → **fixed by Milestone 2/3**.
-2. **`tests/2_components_test.py` (`test_multiselect_submit_round_trips_selection`)**: Currently `xfail` because `multiselect` checkboxes use per-option `name` attrs while `views.py` only reads `request.POST["new_value"]` → **fix in Milestone 2/3**.
-3. **`tests/1_basic_test.py`**: Uses fixed `sleep(2)` / `sleep(10)` and body-wide substring asserts; migrate to Playwright auto-retrying `expect(...)` scoped to `#hs-content` / `#hs-nav` (matching `2_components_test.py`).
-4. **`tests/conftest.py`**: Currently starts the port-9000 subprocess for *every* pytest invocation (even pure unit tests). Convert to a scoped fixture (`live_server`) so unit & Django `Client` tests run without starting a server.
-5. **Security/hygiene edge case on `file_upload`**: `views.py` currently does `Path("tmp") / uploaded_file.name` without stripping directory components (`Path(uploaded_file.name).name`)—harden and cover in `T-COMP-11`.
-6. **Debug leak in `styling_components.py:188`**: `set_primary_color` calls `self.text("Test")`—clean up and cover in `T-COMP-12`.
+| Command | Runs | Time |
+| :--- | :--- | :--- |
+| `uv run pytest -m "not e2e"` | Unit + in-process HTTP (no server, no browser) | ~2s |
+| `uv run pytest -m e2e` | Live HTTP + Playwright (starts `hstream run` on port 9000) | ~30s |
+| `uv run pytest` | Everything, fast layers first | ~35s |
+
+Layers are marked by directory in `tests/conftest.py`: `tests/unit` (`unit`),
+`tests/http_client` (`http`), `tests/live` (`live` + `e2e`), `tests/e2e`
+(`e2e`). The fast layers always run before the browser tests: Playwright's sync
+API leaves an asyncio loop running, after which Django refuses database access
+in the in-process HTTP tests. Playwright needs `uv run playwright install chromium`
+once. CI runs the fast layers as a gate, then the E2E layers.
+
+Every Playwright test fails if the page logged a JS exception or any response
+was `>= 400` (the `render` fixture in `tests/e2e/conftest.py`), which covers
+`T-UI-06` across the whole E2E suite.
+
+---
+
+## Coverage Map
+
+Where each test ID is implemented (all passing).
+
+| ID | Unit (`tests/unit`) | HTTP (`tests/http_client/test_http.py`) | Live (`tests/live`) | Playwright (`tests/e2e`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `T-TREE-01` | `test_placeholder_overwrite_replaces_content` | `test_placeholder_over_http` | | `test_ui.py::test_placeholder_overwrite_and_out_of_order` |
+| `T-TREE-02` | `test_repeated_overwrites_keep_a_stable_id` | | | |
+| `T-TREE-03` | `test_out_of_order_fill` | `test_placeholder_over_http` | | `test_ui.py::test_placeholder_overwrite_and_out_of_order` |
+| `T-TREE-04` | `test_with_placeholder_holds_several_items_and_replaces_them` | | | `test_ui.py::test_placeholder_with_block_clear_and_section` |
+| `T-TREE-05` | `test_clear_empties_then_refills` | | | `test_ui.py::test_placeholder_with_block_clear_and_section` |
+| `T-TREE-06` | `test_empty_placeholder_renders_an_empty_div` | `test_placeholder_over_http` | | |
+| `T-TREE-07` | `test_placeholder_inside_html_tag_stays_inside` | | | `test_ui.py::test_placeholder_with_block_clear_and_section` |
+| `T-TREE-08` | `test_nested_placeholders` | | | |
+| `T-TREE-09` | `test_structural_ids_in_loops`, `test_structural_ids_are_deterministic_across_runs` | `test_loop_inputs_round_trip_independently` | | |
+| `T-TREE-10` | `test_duplicate_explicit_key_renders_error_card`, `test_overwriting_a_placeholder_is_not_a_duplicate` | `test_duplicate_key_over_http` | | |
+| `T-TREE-11` | | `test_explicit_key_survives_conditional_shift` | | `test_ui.py::test_explicit_key_survives_conditional_shift` |
+| `T-NAV-01` | `test_nav_renders_in_nav_region` | `test_nav_clicks_and_stale_nav_clears` | | `test_components.py::test_nav_is_visible_to_the_user`, `test_nav_renders_items` |
+| `T-NAV-02` | `test_nav_returns_and_marks_the_selected_item` | `test_nav_clicks_and_stale_nav_clears`, `test_agent_discovers_actions_from_html` | `test_agent_workflow_over_real_http` | `test_components.py::test_nav_click_switches_page` |
+| `T-NAV-03` | `test_nav_bar_context_manager`, `test_nav_bar_does_not_clear_existing_nav` | | | `test_ui.py::test_nav_bar_custom_content_and_function_items` |
+| `T-NAV-04` | `test_out_of_order_nav_bar_write` | | | |
+| `T-NAV-05` | `test_empty_nav_region_when_nothing_written` | `test_nav_clicks_and_stale_nav_clears` | | `test_ui.py::test_stale_nav_clears` |
+| `T-NAV-06` | `test_nav_with_function_items` | | | `test_ui.py::test_nav_bar_custom_content_and_function_items` |
+| `T-COMP-01` | `test_markdown_renders_html_and_non_strings` | | | `test_basic.py::test_markdown` |
+| `T-COMP-02` | `test_text_input_escapes_value`, `test_text_input_cleared_value_does_not_revert_to_default` | `test_text_input_escaping_and_clearing` | | `test_basic.py::test_text` |
+| `T-COMP-03` | `test_number_input_parsing`, `test_number_input_zero_default_is_kept` | `test_number_input_zero_and_negative` | | `test_basic.py::test_number_input` |
+| `T-COMP-04` | `test_select_box_marks_selected_and_returns_option` | `test_select_box_persists_across_other_widgets` | | `test_basic.py::test_select_box` |
+| `T-COMP-05` | `test_multiselect_values` | `test_multiselect_submit_and_uncheck_all` | | `test_components.py::test_multiselect_submit_round_trips_selection` |
+| `T-COMP-06` | `test_slider_defaults_to_min_and_parses` | `test_slider_update` | | `test_basic.py::test_slider` |
+| `T-COMP-07` | `test_checkbox_returns_bool_and_posts_the_toggled_value` | `test_checkbox_toggle` | | `test_basic.py::test_checkbox_toggles` |
+| `T-COMP-08` | `test_button_is_one_shot` | `test_button_one_shot_over_http` | | `test_basic.py::test_button` |
+| `T-COMP-09` | `test_pyplot_png` | | | `test_components.py::test_pyplot_renders_png_data_uri` |
+| `T-COMP-10` | `test_write_dataframe` | | | `test_components.py::test_write_dataframe_renders_table` |
+| `T-COMP-11` | `test_file_upload_states` | `test_file_upload_round_trip_and_remove`, `test_file_upload_path_traversal_is_sanitized` | | `test_components.py::test_file_upload_round_trips_filename_and_remove` |
+| `T-COMP-12` | `test_set_primary_color` | | | |
+| `T-COMP-13` | `test_custom_component_on_hs_and_placeholder` | `test_custom_component_over_http` | | |
+| `T-HTTP-01` | | `test_get_returns_full_rendered_page` | `test_agent_workflow_over_real_http` | |
+| `T-HTTP-02` | | `test_post_returns_updated_fragment_in_one_hop` | `test_agent_workflow_over_real_http` | |
+| `T-HTTP-03` | | `test_agent_discovers_actions_from_html` | `test_agent_workflow_over_real_http` | |
+| `T-HTTP-04` | | `test_fresh_get_resets_session` | | `test_ui.py::test_reload_resets_session` |
+| `T-HTTP-05` | | `test_missing_component_id_is_400`, `test_unknown_component_id_is_harmless` | | |
+| `T-HTTP-06` | | `test_polling_endpoints_are_gone`, `test_wrong_methods_are_rejected` | | |
+| `T-CONC-01` | `test_context_is_isolated_between_threads` | `test_concurrent_sessions_are_isolated` | `test_concurrent_agents_over_real_http` | |
+| `T-CONC-02` | `test_context_is_reset_after_exception` | `test_exception_renders_error_card_after_earlier_output` | | |
+| `T-CONC-03` | | `test_syntax_error_renders_error_card`, `test_script_without_hs_import_errors_cleanly` | | |
+| `T-CONC-04` | | `test_empty_script` | | |
+| `T-CONC-05` | | `test_helper_module_writes_into_the_active_request` | | |
+| `T-UI-01` | | | | `test_ui.py::test_focused_input_keeps_focus_and_caret` |
+| `T-UI-02` | | | | `test_ui.py::test_typed_value_survives_clicking_a_button` |
+| `T-UI-03` | | | | `test_ui.py::test_enter_does_not_reload_the_page` |
+| `T-UI-04` | | | | `test_ui.py::test_spinner_shows_while_in_flight` |
+| `T-UI-05` | | | | `test_ui.py::test_in_flight_button_is_locked`, `test_double_click_submits_once` |
+| `T-UI-06` | | | | every test (`render` fixture) |
+| `T-UI-07` | | | | `test_ui.py::test_reload_resets_session` |
+| `T-CLI-01` | | | `test_script_path_with_spaces_and_custom_port` | |
+| `T-CLI-02` | | | `test_script_path_with_spaces_and_custom_port` | |
+| `T-CLI-03` | `test_cli.py::test_deploy_writes_dockerfile`, `test_deploy_refuses_to_overwrite` | | | |
+| `T-CLI-04` | `test_cli.py::test_eject_is_not_a_command` | | | |
+
+Also covered beyond the matrix: `hs` used outside a run raises a clear error,
+positional `default_value` is honoured, `hs.html`/`hs.grid` attributes, the
+yattag-compatible `hs.doc` API, and wrong HTTP methods return `405`.
+
+---
+
+## Bugs Found and Fixed During the Migration
+
+1. **`test_nav_is_visible_to_the_user`** (was `xfail`): `hs.nav` now renders straight into `#hs-nav`; hyperscript is gone. The test passes without the mark.
+2. **`test_multiselect_submit_round_trips_selection`** (was `xfail`): checkboxes are named `new_value` and the form carries `hs_multiple`, so the view stores the checked list (`[]` when none). The test passes without the mark and now also checks unchecking all.
+3. **Fixed sleeps / body-wide asserts** in the old `tests/1_basic_test.py`: replaced by `tests/e2e/test_basic.py` with auto-retrying `expect(...)` scoped to `#hs-content` / `#hs-nav`.
+4. **Session-wide server for every run**: replaced by the session-scoped `live_server` fixture, used only by `tests/live` and `tests/e2e`.
+5. **Upload path traversal**: uploads are saved under their basename only.
+6. **`set_primary_color` leaked `"Test"`** and produced a broken selector for `for_theme="dark"`: both fixed.
+7. **`hstream deploy app.py` was broken**: `@click.argument("file", default=False)` made click parse the filename as a boolean. Found by `T-CLI-03`; the overwrite guard now also exits non-zero.
+8. **Components ignored positional / signature defaults**: e.g. `hs.number_input("N")` rendered `value="None"`. The wrapper now binds the call's arguments.
+9. **`text_input` returned `"None"`** when a POST carried no value, and `number_input`/`slider` returned strings after the first interaction: they now return `""` and numbers respectively.

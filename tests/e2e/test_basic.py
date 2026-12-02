@@ -1,134 +1,91 @@
-from time import sleep
-from playwright.sync_api import sync_playwright
-from .conftest import write_py_script
-import platform
+"""Core widgets in a real browser."""
+
+from playwright.sync_api import expect
 
 
-def do_content_in_page(content):
-    with sync_playwright() as playwright:
-        if not platform.system() == "Darwin":
-            sleep(10)  # wait for github server to start
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto("http://127.0.0.1:9000/")
-        sleep(2)
-        print(page.inner_text("body"))
-        assert content in page.inner_text("body")
-        browser.close()
+def test_markdown(render):
+    page = render("from hstream import hs\nhs.markdown('Hello world')")
+    expect(page.locator("#hs-content")).to_contain_text("Hello world")
 
 
-def test_blank_page():
-    sleep(0)
-    write_py_script(contents="from hstream import hs \nhs.markdown('Hello world')")
-    do_content_in_page(content="Hello world")
-
-
-def test_button():
-    sleep(0)
-    with sync_playwright() as playwright:
-        write_py_script(
-            contents="""
+def test_button(render):
+    page = render(
+        """
 from hstream import hs
 hs.markdown('Hello world')
 if hs.button('Press me'):
     hs.markdown('pressed')
 """
-        )
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto("http://127.0.0.1:9000/")
-        assert "pressed" not in page.inner_text("body")
-        button = page.locator('button:has-text("Press me")')
-        print(button)
-        # from ipdb import set_trace; set_trace()
-        button.click()
-        print(page.inner_text("body"))
-        sleep(2)
-        print(page.inner_text("body"))
-        sleep(2)
-        assert "pressed" in page.inner_text("body")
-        browser.close()
+    )
+    content = page.locator("#hs-content")
+    expect(content).not_to_contain_text("pressed")
+    page.locator("button:has-text('Press me')").click()
+    expect(content).to_contain_text("pressed")
 
 
-def test_text():
-    sleep(0)
-    with sync_playwright() as playwright:
-        write_py_script(
-            contents="""
+def test_text(render):
+    page = render(
+        """
 from hstream import hs
 text = hs.text_input('Enter text')
-hs.markdown(text)
+hs.markdown(f'TEXT={text}')
 """
-        )
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto("http://127.0.0.1:9000/")
-        text_input = page.locator("input")
-        text_input.type("my text value")
-        text_input.press("Enter")
-        sleep(2)
-        assert "my text value" in page.inner_text("body")
-        browser.close()
+    )
+    text_input = page.locator("#hs-content input")
+    text_input.type("my text value")
+    text_input.press("Enter")
+    expect(page.locator("#hs-content")).to_contain_text("TEXT=my text value")
 
 
-def test_number_input():
-    with sync_playwright() as playwright:
-        write_py_script(
-            contents="""
+def test_number_input(render):
+    page = render(
+        """
 from hstream import hs
 number = hs.number_input('Enter number', default_value=5)
-hs.markdown(str(number))
+hs.markdown(f'NUMBER={number}')
 """
-        )
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto("http://127.0.0.1:9000/")
-        number_input = page.locator("input[type=number]")
-        number_input.fill("10")
-        number_input.press("Enter")
-        sleep(2)
-        assert "10" in page.inner_text("body")
-        browser.close()
+    )
+    expect(page.locator("#hs-content")).to_contain_text("NUMBER=5")
+    number_input = page.locator("input[type=number]")
+    number_input.fill("10")
+    number_input.press("Enter")
+    expect(page.locator("#hs-content")).to_contain_text("NUMBER=10")
 
 
-def test_select_box():
-    sleep(0)
-    with sync_playwright() as playwright:
-        write_py_script(
-            contents="""
+def test_select_box(render):
+    page = render(
+        """
 from hstream import hs
 option = hs.select_box(['Option 1', 'Option 2', 'Option 3'], default_value='Option 1')
-hs.markdown(option)
+hs.markdown(f'CHOSEN={option}')
 """
-        )
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto("http://127.0.0.1:9000/")
-        select_box = page.locator("select")
-        select_box.select_option("Option 2")
-        sleep(2)
-        assert "Option 2" in page.inner_text("body")
-        browser.close()
+    )
+    page.locator("select").select_option("Option 2")
+    expect(page.locator("#hs-content")).to_contain_text("CHOSEN=Option 2")
+    expect(page.locator("select")).to_have_value("Option 2")
 
 
-def test_checkbox():
-    sleep(0)
-    with sync_playwright() as playwright:
-        write_py_script(
-            contents="""
+def test_checkbox_toggles(render):
+    page = render(
+        """
 from hstream import hs
 checked = hs.checkbox('Check me', default_value=False)
-hs.markdown(str(checked))
-hs.text_input('text')
+hs.markdown(f'CHECKED={checked}')
 """
-        )
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto("http://127.0.0.1:9000/")
-        checkbox = page.locator("input[type=checkbox]")
-        checkbox.check()
-        text = page.locator("input[type=text]")
-        text.focus()
-        sleep(2)
-        assert "True" in page.inner_text("body")
-        browser.close()
+    )
+    content = page.locator("#hs-content")
+    checkbox = page.locator("input[type=checkbox]")
+    checkbox.click()
+    expect(content).to_contain_text("CHECKED=True")
+    expect(checkbox).to_be_checked()
+    checkbox.click()
+    expect(content).to_contain_text("CHECKED=False")
+    expect(checkbox).not_to_be_checked()
+
+
+def test_slider(render):
+    page = render(
+        "from hstream import hs\nv = hs.slider('S', 0, 10, 2)\nhs.markdown(f'V={v}')\n"
+    )
+    page.locator("input[type=range]").fill("7")
+    expect(page.locator("#hs-content")).to_contain_text("V=7")
