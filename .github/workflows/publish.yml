@@ -1,6 +1,8 @@
 # Build hstream and publish it to PyPI.
-# Runs on every push to main; a version already on PyPI is skipped
-# (--check-url), so only a version bump in pyproject.toml publishes.
+# Runs on every push to main; if pyproject.toml's version is already on PyPI
+# nothing is built or published, so only a version bump publishes. (uv publish
+# --check-url alone is not enough: it skips only byte-identical files, and a
+# rebuild after any source change differs, so it errors instead.)
 name: Publish to PyPI
 
 on:
@@ -14,13 +16,27 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
+      - name: Skip if this version is already on PyPI
+        id: check
+        run: |
+          version=$(uv version --short)
+          if curl -sf "https://pypi.org/pypi/hstream/$version/json" > /dev/null; then
+            echo "hstream $version is already on PyPI; nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Publishing hstream $version."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       # Fast layers only (unit + in-process HTTP, ~2s): never publish a build
       # that fails them. The full suite runs in python-app.yml.
       - name: Fast tests
+        if: steps.check.outputs.publish == 'true'
         run: uv run pytest -m "not e2e"
       - name: Build
+        if: steps.check.outputs.publish == 'true'
         run: uv build -o dist
       - name: Publish
+        if: steps.check.outputs.publish == 'true'
         run: uv publish --check-url https://pypi.org/simple/ dist/*
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
