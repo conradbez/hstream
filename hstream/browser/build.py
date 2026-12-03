@@ -5,7 +5,8 @@ Output layout (everything is static, host it anywhere - GitHub Pages, S3, ...)::
     dist/
       index.html           the server's page shell plus pyodide
       hstream_browser.js   boots Pyodide and stands in for the Django views
-      hstream.zip          the hstream package (minus the Django server)
+      hstream.zip          the hstream package (minus the Django server),
+                           plus installed hstream.components plugins
       app.py               the user's script
 
 ``build_single_file`` makes one self-contained ``.html`` instead: the loader is
@@ -50,6 +51,38 @@ def _package_files() -> Iterable[Path]:
 VENDORED = ("yattag",)
 
 
+def plugin_modules() -> list:
+    """Modules of the installed ``hstream.components`` plugins (``hs.wa``...).
+
+    Pyodide has no package metadata, so entry points can't be found there:
+    the build bundles these modules and the runtime imports them by name.
+    """
+    from importlib.metadata import entry_points
+
+    from hstream.plugins import ENTRY_POINT_GROUP
+
+    if os.environ.get("HSTREAM_DISABLE_PLUGINS"):
+        return []
+    modules = [
+        ep.value.split(":")[0].strip() for ep in entry_points(group=ENTRY_POINT_GROUP)
+    ]
+    return list(dict.fromkeys(modules))
+
+
+def _plugin_files(module_name: str) -> Iterable[tuple]:
+    """``(path, name in zip)`` for a plugin's whole top-level package."""
+    top = importlib.import_module(module_name.split(".")[0])
+    origin = Path(top.__file__)
+    if origin.name != "__init__.py":  # a single-module plugin
+        yield origin, Path(origin.name)
+        return
+    pkg_dir = origin.parent
+    for path in sorted(pkg_dir.rglob("*")):
+        rel = path.relative_to(pkg_dir)
+        if path.is_file() and "__pycache__" not in rel.parts:
+            yield path, Path(pkg_dir.name) / rel
+
+
 def build_package_zip(dest: Union[Path, BinaryIO]) -> None:
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in _package_files():
@@ -58,6 +91,14 @@ def build_package_zip(dest: Union[Path, BinaryIO]) -> None:
             pkg_dir = Path(importlib.import_module(name).__file__).parent
             for path in sorted(pkg_dir.rglob("*.py")):
                 zf.write(path, Path(name) / path.relative_to(pkg_dir))
+        modules = plugin_modules()
+        written = set(zf.namelist())
+        for module in modules:
+            for path, arcname in _plugin_files(module):
+                if arcname.as_posix() not in written:  # e.g. vendored already
+                    written.add(arcname.as_posix())
+                    zf.write(path, arcname)
+        zf.writestr("hstream/browser/bundled_plugins.json", json.dumps(modules))
 
 
 # hstream's own dependencies: the browser build bundles or doesn't need them

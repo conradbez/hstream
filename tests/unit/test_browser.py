@@ -199,3 +199,43 @@ def test_serve_live_reloads_the_script(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_package_zip_bundles_installed_plugins(monkeypatch):
+    import io
+    import json
+    import zipfile
+
+    from hstream.browser import build as build_mod
+
+    monkeypatch.setattr(build_mod, "plugin_modules", lambda: ["yattag.simpledoc"])
+    buffer = io.BytesIO()
+    build_mod.build_package_zip(buffer)
+    zf = zipfile.ZipFile(buffer)
+    assert json.loads(zf.read("hstream/browser/bundled_plugins.json")) == [
+        "yattag.simpledoc"
+    ]
+    assert "yattag/simpledoc.py" in zf.namelist()
+
+
+def test_plugin_modules_respects_disable_env(monkeypatch):
+    from hstream.browser.build import plugin_modules
+
+    monkeypatch.setenv("HSTREAM_DISABLE_PLUGINS", "1")
+    assert plugin_modules() == []
+
+
+def test_runtime_imports_bundled_plugins(tmp_path, monkeypatch):
+    import json
+
+    from hstream.browser import runtime
+
+    (tmp_path / "my_bundled_plugin.py").write_text("LOADED = True\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    listing = tmp_path / "bundled_plugins.json"
+    listing.write_text(json.dumps(["my_bundled_plugin"]))
+    monkeypatch.setattr(runtime, "__file__", str(tmp_path / "runtime.py"))
+    runtime._import_bundled_plugins()
+    import sys
+
+    assert sys.modules["my_bundled_plugin"].LOADED

@@ -168,6 +168,79 @@
       });
     })();
   </script>
+  <script>
+    // Keep custom elements' client-side attribute changes across htmx morphs.
+    //
+    // Every interaction re-renders the app on the server and htmx morphs the new
+    // HTML in, copying each attribute it sends and removing the ones it doesn't.
+    // Custom elements change their own attributes in the browser: a <wa-details>
+    // the user opened gets `open`, a tab group moves `active`, components add
+    // role/aria/state attributes. A plain morph would undo all of that.
+    //
+    // Rule: for a custom element (a tag with a "-"), apply an attribute change
+    // only when the server's value differs from what the server sent last time.
+    // If the server sends the same thing again, whatever the browser did with
+    // that attribute since stays. The server still wins whenever it changes a
+    // value (e.g. a script that renders open=True after a button click).
+    (function () {
+      if (window.hsKeepClientAttrs || !window.htmx) return;
+      window.hsKeepClientAttrs = true;
+
+      var server = new WeakMap(); // element -> {attr: value the server last sent}
+
+      function isCustom(elt) {
+        return elt.nodeType === 1 && elt.localName.indexOf('-') > 0;
+      }
+
+      function snapshot(elt) {
+        var attrs = {};
+        for (var i = 0; i < elt.attributes.length; i++) {
+          attrs[elt.attributes[i].name] = elt.attributes[i].value;
+        }
+        server.set(elt, attrs);
+      }
+
+      function snapshotTree(root) {
+        if (!root || !root.querySelectorAll) return;
+        if (isCustom(root)) snapshot(root);
+        root.querySelectorAll('*').forEach(function (elt) {
+          if (isCustom(elt)) snapshot(elt);
+        });
+      }
+
+      // First page load: this script runs at the end of <body>, after the app's
+      // elements are parsed and before deferred module scripts upgrade them.
+      snapshotTree(document.getElementById('hs-app'));
+
+      // Each response: record what the server sent, before htmx inserts it.
+      // Newly inserted elements are these very nodes, so their record stays.
+      document.addEventListener('htmx:before:swap', function (evt) {
+        (evt.detail.tasks || []).forEach(function (task) {
+          if (task.fragment) snapshotTree(task.fragment);
+        });
+      });
+
+      htmx.registerExtension('hs-keep-client-attrs', {
+        // An element being morphed: remember the previous server attributes for
+        // the attribute hook below, and adopt the new ones as "last sent".
+        htmx_before_morph_node: function (oldNode, detail) {
+          if (!isCustom(oldNode)) return;
+          oldNode.hsPreviousServerAttrs = server.get(oldNode) || null;
+          var sent = server.get(detail.newNode);
+          if (sent) server.set(oldNode, sent);
+        },
+        htmx_before_morph_attr: function (elt, detail) {
+          if (!isCustom(elt)) return;
+          var previous = elt.hsPreviousServerAttrs;
+          if (!previous) return; // nothing known: let htmx apply it
+          var last = Object.prototype.hasOwnProperty.call(previous, detail.attrName)
+            ? previous[detail.attrName]
+            : null;
+          if (detail.newValue === last) return false; // unchanged on the server
+        }
+      });
+    })();
+  </script>
 </body>
 
 </html>

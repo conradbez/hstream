@@ -1,5 +1,6 @@
 """Plain-HTML HTTP contract through Django's test Client (T-HTTP-*, T-CONC-*, T-COMP-* HTTP side)."""
 
+import re
 import threading
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -530,3 +531,40 @@ hs.markdown(f"CLICKED={hs.counter('Count', key='cnt')}")
             "/set_component_value?component_id=cnt&new_value=1"
         ).content.decode()
     )
+
+
+SHOT_APP = """
+from hstream import hs
+with hs.html("section", id="report"):
+    hs.markdown("report body")
+path = hs.screenshot("Snap", target="#report", key="shot")
+hs.markdown(f"SHOT={path}")
+"""
+
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08"
+    b"\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00"
+    b"\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def test_screenshot_posts_like_an_upload(app):
+    client = app(SHOT_APP)
+    html = client.get("/").content.decode()
+    assert 'data-hs-screenshot="#report"' in html and "SHOT=None" in html
+    assert "modern-screenshot" in html and 'hx-trigger="hs-screenshot"' in html
+    file = SimpleUploadedFile("screenshot-shot.png", PNG, "image/png")
+    html = client.post(
+        "/set_component_value?component_id=shot", {"new_value": file}
+    ).content.decode()
+    assert re.search(r"SHOT=tmp/\w+/screenshot-shot\.png", html)
+    assert 'alt="Latest screenshot"' in html and "data:image/png;base64," in html
+
+
+def test_screenshot_ignores_paths_outside_the_session(app):
+    client = app(SHOT_APP)
+    client.get("/")
+    html = client.post(
+        "/set_component_value?component_id=shot", {"new_value": "/etc/passwd"}
+    ).content.decode()
+    assert "SHOT=None" in html

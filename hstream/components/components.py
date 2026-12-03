@@ -9,6 +9,103 @@ from hstream.context import current_session, current_tree
 from hstream.tree import TagContext
 from hstream.uploads import is_own_upload
 
+SCREENSHOT_JS = "https://cdn.jsdelivr.net/npm/modern-screenshot@4.7.0/dist/index.js"
+
+# Draws the screenshot's target, then posts the PNG through the component's
+# hidden file input, exactly as if the user had uploaded it.
+_SCREENSHOT_SCRIPT = """
+window.hsScreenshot = window.hsScreenshot || function (button) {
+  var box = button.closest('[data-hs-screenshot]');
+  var input = box.querySelector('input[type=file]');
+  var target = document.querySelector(box.dataset.hsScreenshot);
+  if (!target) { console.error('hs.screenshot: no element matches', box.dataset.hsScreenshot); return; }
+  button.setAttribute('aria-busy', 'true');
+  // A WebGL canvas reads back blank unless it kept its drawing buffer, so
+  // 3D viewers render a still of themselves, and the pins (their children,
+  // drawn over the canvas) are painted on top where they are on screen.
+  var VIEWERS = 'model-viewer, babylon-viewer';
+  var scale = window.devicePixelRatio || 1;
+  function render(viewer) {
+    try {
+      if (viewer.toDataURL) return viewer.toDataURL('image/png');  // model-viewer
+      var scene = viewer.viewerDetails && viewer.viewerDetails.scene;  // babylon
+      if (scene) { scene.render(); return scene.getEngine().getRenderingCanvas().toDataURL('image/png'); }
+    } catch (e) {}
+    return null;
+  }
+  function load(src) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(); img.onload = function () { resolve(img); }; img.onerror = reject; img.src = src;
+    });
+  }
+  async function still(viewer) {
+    var src = render(viewer);
+    if (!src) return null;
+    var box = viewer.getBoundingClientRect();
+    var canvas = document.createElement('canvas');
+    canvas.width = box.width * scale; canvas.height = box.height * scale;
+    var ctx = canvas.getContext('2d');
+    ctx.drawImage(await load(src), 0, 0, canvas.width, canvas.height);
+    for (var pin of viewer.children) {
+      var shown = pin.getBoundingClientRect().width ? pin : pin.firstElementChild;
+      if (!shown) continue;
+      var r = shown.getBoundingClientRect();
+      if (!r.width || getComputedStyle(shown).visibility === 'hidden') continue;
+      // The pin, then any part of it laid out outside its box (a label
+      // beside a dot), each drawn where it is on screen.
+      var parts = [shown].concat(Array.from(shown.querySelectorAll('*')).filter(function (el) {
+        var c = el.getBoundingClientRect();
+        return c.width && (c.left < r.left || c.right > r.right || c.top < r.top || c.bottom > r.bottom);
+      }));
+      for (var part of parts) {
+        var at = part.getBoundingClientRect();
+        try {
+          var drawn = await modernScreenshot.domToCanvas(part, {
+            scale: scale, width: at.width, height: at.height,
+            style: {position: 'static', transform: 'none', margin: '0', left: 'auto', top: 'auto'},
+            filter: part === shown ? function (el) { return parts.indexOf(el) < 1; } : null
+          });
+          ctx.drawImage(drawn, (at.left - box.left) * scale, (at.top - box.top) * scale);
+        } catch (e) {}
+      }
+    }
+    return canvas.toDataURL('image/png');
+  }
+  var originals = Array.from(target.matches(VIEWERS) ? [target] : target.querySelectorAll(VIEWERS));
+  var background = getComputedStyle(document.body).backgroundColor;
+  // Screenshot components are left out, so don't leave their space blank.
+  var skipped = 0;
+  target.querySelectorAll('[data-hs-screenshot]').forEach(function (el) {
+    var style = getComputedStyle(el);
+    skipped += el.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+  });
+  Promise.all(originals.map(still)).then(function (stills) { return modernScreenshot.domToBlob(target, {
+    height: Math.max(1, target.getBoundingClientRect().height - skipped),
+    scale: scale,
+    backgroundColor: background,
+    filter: function (node) { return !(node.dataset && node.dataset.hsScreenshot !== undefined); },
+    onCloneNode: function (root) {
+      var clones = root.matches && root.matches(VIEWERS) ? [root] : Array.from(root.querySelectorAll(VIEWERS));
+      clones.forEach(function (clone, i) {
+        if (!stills[i]) return;
+        var rect = originals[i].getBoundingClientRect();
+        var img = document.createElement('img');
+        img.src = stills[i];
+        img.style.cssText = 'display:block;width:' + rect.width + 'px;height:' + rect.height + 'px';
+        if (clone === root) { clone.replaceChildren(img); } else { clone.replaceWith(img); }
+      });
+    }
+  }); }).then(function (blob) {
+    var files = new DataTransfer();
+    files.items.add(new File([blob], input.dataset.filename, {type: 'image/png'}));
+    input.files = files.files;
+    input.dispatchEvent(new Event('hs-screenshot'));
+  }).catch(function (error) {
+    console.error('hs.screenshot failed', error);
+  }).finally(function () { button.removeAttribute('aria-busy'); });
+};
+"""
+
 
 def _post_url(key: str, new_value: Any = None) -> str:
     url = f"/set_component_value?component_id={quote(str(key))}"
@@ -30,14 +127,27 @@ def _to_number(value, default):
     return default
 
 
-def component_wrapper(component_function):
+def component_wrapper(component_function=None, *, tag: str = "div"):
     """Turn a rendering function into an ``hs`` component.
 
     The wrapper gives the component a key (the explicit ``key=`` or its
     structural path in the render tree), looks its current value up in the
     session, renders it inside ``<div id="container_for_<key>">`` and returns
     the value, formatted by the function the component returns (if any).
+
+    ``tag`` changes the container element. A component that is a single
+    element (a custom element such as ``<wa-button>``) passes its own tag, so
+    it is not wrapped in a ``<div>`` (which would break CSS and slot rules
+    that expect it as a direct child), and sets its attributes on the
+    container with ``self.attr(...)``::
+
+        @component_wrapper(tag="my-switch")
+        def my_switch(self, label, key=None, **kwargs):
+            self.attr(("hx-post", f"/set_component_value?component_id={key}"))
+            self.text(label)
     """
+    if component_function is None:
+        return lambda fn: component_wrapper(fn, tag=tag)
     signature = inspect.signature(component_function)
     params = signature.parameters
     var_kw = next(
@@ -56,7 +166,7 @@ def component_wrapper(component_function):
             return arguments.get(name) if name in params else extra.get(name)
 
         tree = current_tree()
-        container = tree.open_component(get("key"))
+        container = tree.open_component(get("key"), tag=tag)
         if "key" in params:
             arguments["key"] = container.key
         elif var_kw:
@@ -76,10 +186,17 @@ def component_wrapper(component_function):
     return wrapped_component_function
 
 
-def component(component_function):
-    """Register a function as a component: ``@component`` makes it ``hs.<name>``."""
-    wrapped_func = component_wrapper(component_function)
-    setattr(Components, component_function.__name__, wrapped_func)
+def component(component_function=None, *, name: str = None, tag: str = "div"):
+    """Register a function as a component: ``@component`` makes it ``hs.<name>``.
+
+    ``name`` registers it under another name; ``tag`` is the container
+    element (see :func:`component_wrapper`). Packages can ship components
+    this way: see ``hstream.plugins``.
+    """
+    if component_function is None:
+        return lambda fn: component(fn, name=name, tag=tag)
+    wrapped_func = component_wrapper(component_function, tag=tag)
+    setattr(Components, name or component_function.__name__, wrapped_func)
     return wrapped_func
 
 
@@ -106,6 +223,20 @@ class ComponentsGeneric:
 
     def asis(self, *strings) -> None:
         current_tree().asis(*strings)
+
+    def attr(self, *args, **kwargs) -> None:
+        """Set attributes on the element being rendered (the open tag)."""
+        current_tree().attr(*args, **kwargs)
+
+    def page_asset(self, html: str) -> None:
+        """Add ``html`` (a ``<link>``, ``<script>`` or ``<style>``) to the page once.
+
+        Assets render in ``#hs-app`` right after ``<main>``, on the first page
+        load and after every interaction, deduplicated by their exact text
+        (htmx's morph keeps identical nodes, so they load once). A component calls this for the CSS/JS it needs, so a page only
+        loads it when the component is used.
+        """
+        current_tree().add_asset(html)
 
     def component_value(self, default_value=None, key=None, **kwargs):
         """The value the user last sent for ``key``, else ``default_value``."""
@@ -536,3 +667,76 @@ class Components(ComponentsGeneric):
             )
 
         return to_path
+
+    @component_wrapper
+    def screenshot(
+        self,
+        label: str = "Take screenshot",
+        target: str = "#hs-content",
+        key: str = None,
+        preview: bool = True,
+        **kwargs,
+    ):
+        """A button that saves a PNG of part of the page.
+
+        The browser draws ``target`` (a CSS selector: the whole app by
+        default, ``"#container_for_<key>"`` for one component, or any element
+        you give an id with ``hs.html("section", id="report")``) and posts it
+        like an uploaded file. The screenshot button itself is left out.
+
+        Args:
+            label (str): Button text.
+            target (str): CSS selector of the element to capture.
+            key (str, optional): Unique key for the component.
+            preview (bool): Show the latest screenshot under the button.
+
+        Returns:
+            str: Path of the latest screenshot (a PNG in this session's
+            ``./tmp/`` folder), or None before the first one.
+
+        Drawn by the browser from the page's HTML and CSS (modern-screenshot,
+        loaded from a CDN on pages that use this), so it matches what the user
+        sees, except content the browser won't let a page read: cross-origin
+        images without CORS, and WebGL canvases that don't keep their drawing
+        buffer (``<model-viewer>`` and Babylon viewers are handled).
+        """
+        session = current_session()
+        path = kwargs.get("value")
+        path = path if is_own_upload(path, session) else None
+
+        self.page_asset(
+            f'<script src="{SCREENSHOT_JS}"></script>'
+            f"<script>{_SCREENSHOT_SCRIPT}</script>"
+        )
+        self.attr(("data-hs-screenshot", target))
+        with self.tag(
+            "button",
+            ("type", "button"),
+            ("class", "secondary"),
+            ("onclick", "hsScreenshot(this)"),
+        ):
+            self.text(label)
+        self.stag(
+            "input",
+            ("name", "new_value"),
+            ("type", "file"),
+            ("hidden", ""),
+            ("data-filename", f"screenshot-{key}.png"),
+            ("hx-post", _post_url(key)),
+            ("hx-trigger", "hs-screenshot"),
+            ("hx-encoding", "multipart/form-data"),
+        )
+        if path and preview:
+            import base64
+
+            data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+            self.stag(
+                "img",
+                ("src", f"data:image/png;base64,{data}"),
+                ("alt", "Latest screenshot"),
+                (
+                    "style",
+                    "max-width: 100%; border: 1px solid var(--pico-muted-border-color)",
+                ),
+            )
+        return lambda value: value if is_own_upload(value, session) else None

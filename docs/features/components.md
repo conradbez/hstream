@@ -40,6 +40,7 @@ Every component gets a key, used for its session value and its HTML ids
 | `hs.checkbox(label, default_value=False)` | `bool`. |
 | `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container. |
 | `hs.file_upload(label, accept="*")` | The uploaded file's path, e.g. `tmp/3f2a…/data.csv` (pass it to `open()` / `pd.read_csv()`), or `None`. Each session's uploads go in their own folder under `./tmp/`, and only that folder's files are returned. Shows a Remove button once a file is uploaded. |
+| `hs.screenshot(label="Take screenshot", target="#hs-content", preview=True)` | Path of the latest screenshot (a PNG in the session's `./tmp/` folder), or `None`. A button: the browser draws `target` (a CSS selector: `"#container_for_<key>"` for one component, or an element made with `hs.html("section", id="report")`) and posts it like an upload. The button itself is left out; `<model-viewer>` and Babylon viewers are captured too. Uses [modern-screenshot](https://github.com/qq15725/modern-screenshot) from a CDN, only on pages that use it. |
 
 ## Layout
 
@@ -146,3 +147,86 @@ for that key). To make it interactive, give an element
 `hx-post="/set_component_value?component_id={key}"` and either a
 `name="new_value"` input or `&new_value=...` in the URL. Custom components also
 work on placeholders (`p.badge(...)`).
+
+Inside a component, `self.attr(...)` sets attributes on the element being
+rendered, and `hs.page_asset(html)` adds a `<link>`, `<script>` or `<style>`
+to the page once (deduplicated by its exact text, rendered in `#hs-app` right
+after `<main>`), so CSS/JS a component needs only loads on pages that use it.
+
+`@component(tag="my-switch")` makes the component's container that element
+instead of a `<div>`: the component is then a single element, so it can be a
+direct child where CSS or slots need one (a custom element inside a group, a
+`slot="footer"` child). Set its attributes with `self.attr(...)`:
+
+```python
+@component(tag="sl-switch")
+def switch(self, label, key=None, **kwargs):
+    url = f"/set_component_value?component_id={key}&new_value=false"
+    self.attr(("hx-post", url), ("name", "new_value"), ("value", "true"))
+    self.attr(("checked", "" if kwargs["value"] == "true" else None))
+    self.text(label)
+    return lambda value: value == "true"
+```
+
+`@component(name="other_name")` registers it under another name.
+
+## Components from other packages (plugins)
+
+A package adds components to HStream in two steps.
+
+**1. Register a namespace when the package is imported.** Its methods are
+components, written like `@component` ones:
+
+```python
+# my_widgets/__init__.py
+from hstream import ComponentNamespace, component_wrapper, register_namespace
+
+
+class Widgets(ComponentNamespace):
+    @component_wrapper
+    def stars(self, label, default_value=3, key=None, **kwargs):
+        url = f"/set_component_value?component_id={key}"
+        with self.tag("label"):
+            self.text(label)
+            self.stag(
+                "input",
+                ("type", "range"),
+                ("min", 1),
+                ("max", 5),
+                ("name", "new_value"),
+                ("hx-post", url),
+                ("value", kwargs["value"]),
+            )
+        return int
+
+
+register_namespace("widgets", Widgets())
+```
+
+**2. Declare an entry point** so HStream finds it without an import:
+
+```toml
+# my_widgets' pyproject.toml
+[project.entry-points."hstream.components"]
+widgets = "my_widgets"
+```
+
+Scripts then use `from hstream import widgets` (`widgets.stars("Rate")`),
+or `hs.widgets.stars(...)`, or `p.widgets.stars(...)` on a placeholder.
+
+- Entry points are imported once, the first time a script asks `hs` for a
+  name it doesn't define or imports one from `hstream`. A plugin that fails
+  to import is logged, not raised. `HSTREAM_DISABLE_PLUGINS=1` skips them all.
+- A single top-level component needs no namespace: `@component` at import
+  time makes it `hs.<name>`.
+- `@component_wrapper(tag="x-y")` makes the component that element instead
+  of a wrapping `<div>`, and `self.page_asset(html)` loads CSS/JS once per
+  page (see Custom components).
+- `hstream build` bundles installed plugins into the browser build.
+
+[`hstream-webawesome`](../../hstream-webawesome/README.md)
+(`pip install "hstream[webawesome]"`) is a full example: every
+[Web Awesome](https://webawesome.com) component as `from hstream import wa`.
+[`hstream-3d`](../../hstream-3d/README.md) (`pip install "hstream[3d]"`) adds
+3D viewers that return where the user clicked (`viewer3d.model_viewer`,
+`viewer3d.babylon`).

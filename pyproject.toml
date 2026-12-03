@@ -1,6 +1,6 @@
 [project]
 name = "hstream"
-version = "0.8.0"
+version = "0.9.0"
 description = "Turn Python scripts into interactive web apps: plain HTML over HTTP with Django and htmx."
 authors = [{ name = "Conrad", email = "conradbez1@gmail.com" }]
 readme = "README.md"
@@ -11,6 +11,12 @@ dependencies = [
     "markdown>=3.6",
     "django>=5.0.6",
 ]
+
+[project.optional-dependencies]
+# Every Web Awesome component as hs.wa.* (hstream-webawesome/).
+webawesome = ["hstream-webawesome"]
+# 3D model viewers with click picking: viewer3d.model_viewer / viewer3d.babylon.
+3d = ["hstream-3d"]
 
 [project.urls]
 Homepage = "https://github.com/conradbez/hstream"
@@ -29,7 +35,17 @@ dev = [
     "playwright>=1.43.0",
     "pytest-rerunfailures>=14.0",
     "matplotlib>=3.8",
+    "hstream-webawesome",
+    "hstream-3d",
 ]
+
+[tool.hatch.build.targets.sdist]
+# Its own package (published separately as hstream-webawesome).
+exclude = ["hstream-webawesome", "hstream-3d"]
+
+[tool.uv.sources]
+hstream-webawesome = { path = "hstream-webawesome", editable = true }
+hstream-3d = { path = "hstream-3d", editable = true }
 
 [tool.ruff]
 target-version = "py310"

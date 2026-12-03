@@ -1,0 +1,31 @@
+[project]
+name = "hstream-3d"
+version = "0.1.0"
+description = "3D model viewers for HStream apps (Google <model-viewer> and Babylon.js Viewer v2), with click picking and annotations."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["hstream>=0.9.0"]
+
+[project.urls]
+Repository = "https://github.com/conradbez/hstream"
+
+# HStream imports this the first time a script uses viewer3d.
+[project.entry-points."hstream.components"]
+viewer3d = "hstream_3d"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: real browser against the viewers' CDNs"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hstream_3d"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+hstream = { path = "..", editable = true }

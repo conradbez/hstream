@@ -40,3 +40,67 @@ jobs:
         run: uv publish --check-url https://pypi.org/simple/ dist/*
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+
+  # hstream-webawesome (hstream[webawesome]): same rule, its own version.
+  publish-webawesome:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hstream-webawesome
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Skip if this version is already on PyPI
+        id: check
+        run: |
+          version=$(uv version --short)
+          if curl -sf "https://pypi.org/pypi/hstream-webawesome/$version/json" > /dev/null; then
+            echo "hstream-webawesome $version is already on PyPI; nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Publishing hstream-webawesome $version."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fast tests
+        if: steps.check.outputs.publish == 'true'
+        run: uv run --project .. pytest -m "not e2e"
+      - name: Build
+        if: steps.check.outputs.publish == 'true'
+        run: uv build -o dist
+      - name: Publish
+        if: steps.check.outputs.publish == 'true'
+        run: uv publish --check-url https://pypi.org/simple/ dist/*
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+
+  # hstream-3d (hstream[3d]): same rule, its own version.
+  publish-3d:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hstream-3d
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Skip if this version is already on PyPI
+        id: check
+        run: |
+          version=$(uv version --short)
+          if curl -sf "https://pypi.org/pypi/hstream-3d/$version/json" > /dev/null; then
+            echo "hstream-3d $version is already on PyPI; nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Publishing hstream-3d $version."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fast tests
+        if: steps.check.outputs.publish == 'true'
+        run: uv run --project .. pytest -m "not e2e"
+      - name: Build
+        if: steps.check.outputs.publish == 'true'
+        run: uv build -o dist
+      - name: Publish
+        if: steps.check.outputs.publish == 'true'
+        run: uv publish --check-url https://pypi.org/simple/ dist/*
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}

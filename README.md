@@ -24,10 +24,11 @@ hstream run example.py  # http://127.0.0.1:8000
 ## Features
 
 - **Linear scripts.** Inputs return values; each interaction reruns the script top to bottom.
-- **Components:** markdown, text/number inputs, sliders, select boxes, multiselects, checkboxes, buttons, file uploads, matplotlib plots, pandas tables. [Full list](docs/features/components.md).
+- **Components:** markdown, text/number inputs, sliders, select boxes, multiselects, checkboxes, buttons, file uploads, screenshots of the page or one element, matplotlib plots, pandas tables. [Full list](docs/features/components.md).
 - **Placeholders:** `p = hs.placeholder()` reserves a spot to fill or overwrite later in the script.
 - **Navigation:** `page = hs.nav(["Home", "About"])` and `with hs.nav_bar:` render a nav bar where you call them (or in a placeholder: `with header.nav_bar:`).
 - **Your own HTML:** `with hs.html("section"):`, Pico CSS theming, and `@component` for custom components.
+- **Component packages:** other packages can add components to `hs` through an entry point. `pip install "hstream[webawesome]"` gives you all 78 [Web Awesome](https://webawesome.com) components (`from hstream import wa`, then `wa.input(...)`; [hstream-webawesome](hstream-webawesome/README.md)); `pip install "hstream[3d]"` adds clickable 3D viewers (`viewer3d.model_viewer`, `viewer3d.babylon`; [hstream-3d](hstream-3d/README.md)); [write your own](docs/features/components.md#components-from-other-packages-plugins).
 - **Agent friendly:** `GET /` returns the rendered page, and each control's `hx-post` URL is in the HTML, so another program (or LLM agent) can drive the app with plain HTTP and a cookie jar.
 - **Easy deployment:** `hstream deploy app.py` writes a Dockerfile.
 - **No server option:** `hstream build app.py --serve` builds a static site that runs in the browser with Pyodide ([details](docs/features/browser.md)).

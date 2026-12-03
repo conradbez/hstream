@@ -27,6 +27,13 @@ jobs:
     - name: Fast tests (unit + in-process HTTP)
       run: |
         uv run pytest -m "not e2e"
+        uv run pytest hstream-webawesome/tests -m "not e2e" -c hstream-webawesome/pyproject.toml
+        uv run pytest hstream-3d/tests -m "not e2e" -c hstream-3d/pyproject.toml
+
+    - name: hstream-webawesome components match the pinned Web Awesome release
+      run: |
+        uv run python hstream-webawesome/scripts/generate.py
+        git diff --exit-code hstream-webawesome/src
 
     - name: Install Playwright browsers
       run: |
@@ -35,3 +42,5 @@ jobs:
     - name: End-to-end tests (live HTTP + Playwright)
       run: |
         uv run pytest -m e2e --reruns 2
+        uv run pytest hstream-webawesome/tests -m e2e --reruns 2 -c hstream-webawesome/pyproject.toml
+        uv run pytest hstream-3d/tests -m e2e --reruns 2 -c hstream-3d/pyproject.toml

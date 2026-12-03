@@ -75,7 +75,7 @@ Defined in `hstream/django_server/hs/urls.py`:
 | Endpoint | Method | Behaviour | Response |
 | :--- | :--- | :--- | :--- |
 | `/` | `GET` | Flushes the session, runs the script, renders `format_html.html` with `#hs-app` filled in. | Full HTML document |
-| `/set_component_value?component_id=<key>` | `POST` | Stores the value (see below), reruns the script. `400` without `component_id`. | `<main class="container" id="hs-content">…</main>` |
+| `/set_component_value?component_id=<key>` | `POST` | Stores the value (see below), reruns the script. `400` without `component_id`. | `<main class="container" id="hs-content">…</main>`, then any page assets |
 
 The stored value is, in order of precedence: an uploaded file named
 `new_value` (saved to `./tmp/<session folder>/<basename>`; the value is that
@@ -104,7 +104,9 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   point while its `with` block is open; `text`, `asis`, `attr`, `stag` and
   `line` mirror yattag's API. Attribute and text escaping use yattag's helpers.
 - `render()` serialises main, and appends a duplicate-key error card
-  if any key was used more than once.
+  if any key was used more than once. Page assets (`hs.page_asset(html)`:
+  `<link>`/`<script>`/`<style>` a component needs, deduplicated) follow
+  `</main>`, so a script asset runs after the app's elements are parsed.
 
 ### 2. Placeholders
 
@@ -144,11 +146,14 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   is recommended for inputs whose position depends on a condition.
 - Built-ins: `markdown`, `text_input`, `number_input`, `select_box`,
   `multiselect`, `slider`, `checkbox`, `button`, `nav`, `pyplot`,
-  `write_dataframe`, `file_upload`, `html`, `grid`, `set_primary_color`
+  `write_dataframe`, `file_upload`, `screenshot`, `html`, `grid`, `set_primary_color`
   (`styling_components.py`). See
   [`docs/features/components.md`](./docs/features/components.md).
 - `@component` registers a user function on `Components`, so it works on `hs`
-  and on placeholder handles.
+  and on placeholder handles. `@component(tag="x-y")` (and
+  `component_wrapper(tag=...)`) makes the container that element instead of
+  a `<div>`; the component sets its attributes with `self.attr(...)`. Custom
+  elements use this so they stay direct children (slots, button groups).
 - `hs.button` is one-shot: it reads `True` on the run its click triggered and
   resets its session value to `False`, which the session middleware saves.
 
@@ -170,6 +175,8 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   migrations, and any process can serve any request. The cookie is signed
   with `SECRET_KEY` (tamper-proof) but not encrypted, and browsers cap it at
   about 4 KB, so very large text inputs don't fit.
+- `hs.screenshot` reuses the upload path: the browser draws the target
+  element to a PNG and posts it through a hidden file input.
 - Uploads go to `./tmp/<random per-session folder>/<basename>`. `file_upload`
   returns that path, and only if it points at a file in the current session's
   folder, so a hand-made POST can't make a script open some other file.
@@ -177,7 +184,8 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 ### 7. Frontend shell (`hstream/templates/format_html.html`)
 
 - Pico CSS v2 and htmx `4.0.0` from CDNs; no build step, no other JavaScript
-  library.
+  library in the shell. A component can add one as a page asset on pages that
+  use it (`hs.screenshot` loads modern-screenshot).
 - `#spinner` sits outside `#hs-app` so morphing never touches it.
 - `#hs-app` declares, for every component inside it,
   `hx-target:inherited="#hs-app"`, `hx-swap:inherited="innerMorph"`,
@@ -185,17 +193,47 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   `hx-sync:inherited="#hs-app:queue all"`. Queueing sends requests one at a
   time, so each sees the session the previous one saved (typing in a box and
   then clicking a button posts both, in order).
+- **Custom elements** (any tag with a `-`) change their own attributes in the
+  browser: an opened `<wa-details>` gets `open`, components add `role`/`aria-*`.
+  A second inline script (an htmx extension on `htmx:before:morph:attr`)
+  records what the server sent for each custom element and applies a changed
+  attribute only when the server's value differs from what it last sent, so
+  morphs keep browser-side state while server changes still win. Elements a
+  component library gives auto ids (`wa-tab-1`) need a server-side id to be
+  paired by the morph; component packages render one.
 - A small inline script disables the element whose request is in flight (no
   double-submitted buttons), restores its focus and caret afterwards, and turns
   Enter in an input into a blur (which posts it) instead of a native form
   submit.
 
-### 8. Browser build (`hstream/browser/`)
+### 8. Component packages (`hstream/plugins.py`)
+
+- A package registers a `ComponentNamespace` (`register_namespace("wa",
+  WebAwesome())` makes `hs.wa.*`) or top-level `@component`s when it is
+  imported, and declares an entry point in the `hstream.components` group.
+- `hs.__getattr__` runs only for names `hs` doesn't define: the first miss
+  imports every entry point (`load_plugins()`, once; a failing plugin is
+  logged, not raised; `HSTREAM_DISABLE_PLUGINS=1` skips them), then looks
+  again. Plugins cost nothing until a script uses one.
+- `from hstream import wa` returns the same namespace (a module-level
+  `__getattr__`; submodule names are left to the import system and never
+  load plugins).
+- `SlotHandle` wraps a namespace it is asked for, so `p.wa.button(...)`
+  renders into the placeholder.
+- `hstream-webawesome/` is one such package (`hstream[webawesome]`): its
+  components are generated from Web Awesome's `custom-elements.json`. See
+  [its README](./hstream-webawesome/README.md). `hstream-3d/`
+  (`hstream[3d]`) is another: `<model-viewer>` and Babylon Viewer as
+  `viewer3d.*`, posting click picks as JSON ([README](./hstream-3d/README.md)).
+
+### 9. Browser build (`hstream/browser/`)
 
 - `hstream build app.py` writes a static site: the same `format_html.html`
   shell (with a loading line in `#hs-app`), `hstream_browser.js`, the script,
   and a zip of the `hstream` package without `django_server` (plus vendored
-  `yattag`).
+  `yattag`), plus every installed `hstream.components` plugin package and a
+  `bundled_plugins.json` listing them; `runtime.py` imports those modules at
+  start-up, since Pyodide has no entry-point metadata.
 - In the page, Pyodide loads the package. `hstream_browser.js` replaces htmx's
   `ctx.fetch` for `/set_component_value`: it stores the value with the same
   rules as the view (file, `hs_multiple` list, body, URL) in a dict session,
@@ -253,6 +291,9 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 | `hstream/django_server/hs/views.py` | `index`, `set_component_value`. |
 | `hstream/django_server/hs/urls.py` | Routes for `/` and `/set_component_value`. |
 | `hstream/django_server/root/settings.py` | Embedded Django settings (signed-cookie sessions, no database, `DEBUG`/`SECRET_KEY` from env, CSRF middleware off, `ALLOWED_HOSTS = ["*"]`). |
+| `hstream/plugins.py` | `ComponentNamespace`, `register_namespace`, entry-point loading (`hstream.components`). |
+| `hstream-webawesome/` | Separate package: Web Awesome components as `hs.wa.*` (generator in `scripts/generate.py`). |
+| `hstream-3d/` | Separate package: 3D viewers with click picking and annotations as `hs.viewer3d.*`. |
 | `hstream/uploads.py` | Per-session upload folders under `./tmp/` and the check that `file_upload` only returns this session's files. |
 | `hstream/cli.py`, `hstream/run.py` | `hstream run`, `init`, `deploy`, `build`. |
 | `hstream/browser/` | `hstream build`: `build.py` (static site), `runtime.py` (Pyodide side), `hstream_browser.js`. |

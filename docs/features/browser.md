@@ -68,6 +68,13 @@ dist/
   app.py              your script
 ```
 
+## Component packages
+
+Installed component packages (`hstream.components` entry points, such as
+`hstream[webawesome]`'s `hs.wa`) are bundled into `hstream.zip` with a
+`bundled_plugins.json` list, and imported when the runtime starts, so they
+work in the browser too.
+
 ## Differences from the server
 
 - First load downloads Pyodide (~10MB, cached by the browser afterwards), so

@@ -378,7 +378,7 @@ wheels = [
 
 [[package]]
 name = "hstream"
-version = "0.8.0"
+version = "0.9.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -387,8 +387,18 @@ dependencies = [
     { name = "yattag" },
 ]
 
+[package.optional-dependencies]
+3d = [
+    { name = "hstream-3d" },
+]
+webawesome = [
+    { name = "hstream-webawesome" },
+]
+
 [package.dev-dependencies]
 dev = [
+    { name = "hstream-3d" },
+    { name = "hstream-webawesome" },
     { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "matplotlib", version = "3.11.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pandas" },
@@ -403,12 +413,17 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1.7" },
     { name = "django", specifier = ">=5.0.6" },
+    { name = "hstream-3d", marker = "extra == '3d'", editable = "hstream-3d" },
+    { name = "hstream-webawesome", marker = "extra == 'webawesome'", editable = "hstream-webawesome" },
     { name = "markdown", specifier = ">=3.6" },
     { name = "yattag", specifier = ">=1.15.2" },
 ]
+provides-extras = ["webawesome", "3d"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "hstream-3d", editable = "hstream-3d" },
+    { name = "hstream-webawesome", editable = "hstream-webawesome" },
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "pandas", specifier = ">=2.2.2" },
     { name = "playwright", specifier = ">=1.43.0" },
@@ -417,6 +432,34 @@ dev = [
     { name = "pytest-rerunfailures", specifier = ">=14.0" },
     { name = "ruff", specifier = ">=0.17.6" },
 ]
+
+[[package]]
+name = "hstream-3d"
+version = "0.1.0"
+source = { editable = "hstream-3d" }
+dependencies = [
+    { name = "hstream" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "hstream", editable = "." }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
+name = "hstream-webawesome"
+version = "0.1.0"
+source = { editable = "hstream-webawesome" }
+dependencies = [
+    { name = "hstream" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "hstream", editable = "." }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "identify"

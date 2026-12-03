@@ -1,0 +1,4 @@
+# Builds made by build123d_part.py; only the default part is kept in git.
+*
+!.gitignore
+!plate-a95450e534c5.glb

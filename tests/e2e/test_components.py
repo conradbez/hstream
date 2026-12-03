@@ -150,3 +150,27 @@ def test_nav_click_switches_page(render):  # T-NAV-02
     expect(page.locator("#hs-content")).to_contain_text("PAGE=About")
     expect(page.locator("#hs-content nav")).to_be_visible()
     expect(page.locator("nav a[aria-current=page]")).to_have_text("About")
+
+
+SHOT = """
+from hstream import hs
+with hs.html("section", id="report"):
+    hs.markdown("Quarterly report")
+path = hs.screenshot("Snap", target="#report", key="shot")
+hs.markdown(f'SHOT={path}')
+"""
+
+
+def test_screenshot_captures_target_as_png(render):
+    page = render(SHOT)
+    page.locator("#hs-content button:has-text('Snap')").click()
+    content = page.locator("#hs-content")
+    expect(content).to_contain_text("SHOT=tmp/", timeout=30_000)
+    saved = Path(content.inner_text().split("SHOT=")[1].split()[0])
+    try:
+        data = saved.read_bytes()
+        assert data.startswith(b"\x89PNG") and len(data) > 1000
+        expect(page.locator("img[alt='Latest screenshot']")).to_have_count(1)
+    finally:
+        saved.unlink(missing_ok=True)
+        saved.parent.rmdir()

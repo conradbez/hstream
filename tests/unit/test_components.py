@@ -253,7 +253,7 @@ def test_every_public_component_is_documented():
     ).read_text()
     import inspect
 
-    builder_api = {"tag", "stag", "text", "asis", "doc", "component_value"}
+    builder_api = {"tag", "stag", "text", "asis", "doc", "attr", "component_value"}
 
     def is_builtin(name):
         # Skip @component functions other tests and scripts registered.

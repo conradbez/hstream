@@ -86,6 +86,8 @@ class RenderTree:
         self.active_stack: List[Parent] = [self.main]
         # Counter rather than set so a cleared placeholder can give its keys back.
         self.seen_keys: Counter = Counter()
+        # Page assets (<link>/<script>) in first-use order; a dict dedupes.
+        self.assets: Dict[str, None] = {}
 
     # -- insertion point -------------------------------------------------
 
@@ -143,12 +145,15 @@ class RenderTree:
 
     # -- components and slots --------------------------------------------
 
-    def open_component(self, key: Optional[str] = None) -> TagNode:
+    def add_asset(self, html: str) -> None:
+        self.assets.setdefault(str(html), None)
+
+    def open_component(self, key: Optional[str] = None, tag: str = "div") -> TagNode:
         """Attach a component container to the active node (not yet entered)."""
         parent = self.active
         path = self._next_path(parent)
         key = key or path
-        node = TagNode("div", {"id": f"container_for_{key}"}, key, key=key)
+        node = TagNode(tag, {"id": f"container_for_{key}"}, key, key=key)
         parent.children.append(node)
         self.seen_keys[key] += 1
         return node
@@ -179,7 +184,7 @@ class RenderTree:
     # -- serialisation ---------------------------------------------------
 
     def render(self) -> str:
-        """The inner HTML of ``#hs-app``: the main region."""
+        """The inner HTML of ``#hs-app``: the main region, then page assets."""
         main = self._render_children(self.main.children)
         duplicates = self.duplicate_keys()
         if duplicates:
@@ -190,7 +195,10 @@ class RenderTree:
                     + ". Give each component a unique key=..."
                 )
             )
-        return f'<main class="container" id="hs-content">{main}</main>'
+        # After <main>: a script asset then runs once the app's elements are
+        # parsed, and a stylesheet doesn't hold up the first paint.
+        assets = "".join(self.assets)
+        return f'<main class="container" id="hs-content">{main}</main>{assets}'
 
     def _render_children(self, nodes: List[Node]) -> str:
         return "".join(self._render_node(node) for node in nodes)
@@ -245,6 +253,9 @@ class SlotHandle:
             with self:
                 return getattr(self._facade, name)
         target = getattr(self._facade, name)
+        if _is_namespace(target):
+            # ``handle.wa.button(...)``: a plugin namespace renders here too.
+            return SlotHandle(self._tree, self._slot, target)
         if not callable(target):
             return target
 
@@ -258,3 +269,9 @@ class SlotHandle:
                 self._tree.pop(self._slot)
 
         return call_in_slot
+
+
+def _is_namespace(obj: Any) -> bool:
+    from hstream.components.components import ComponentsGeneric
+
+    return isinstance(obj, ComponentsGeneric) and not isinstance(obj, type)

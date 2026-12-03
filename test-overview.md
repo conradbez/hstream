@@ -144,6 +144,16 @@ rm -f "$COOKIE_JAR"
 
 ---
 
+## Component packages
+
+`tests/unit/test_plugins.py` covers the plugin API (namespaces, entry-point
+loading, `tag=` containers, page assets). `hstream-webawesome/tests` has its
+own unit, HTTP and Playwright tests (`pytest hstream-webawesome/tests -c
+hstream-webawesome/pyproject.toml`; the browser test needs the Web Awesome
+CDN and is marked `e2e`).
+
+---
+
 ## Running the Suite
 
 | Command | Runs | Time |

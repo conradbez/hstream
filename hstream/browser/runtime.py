@@ -13,12 +13,27 @@ It must stay importable without Django so Pyodide only has to install yattag
 and markdown.
 """
 
+import importlib
+import json
+from pathlib import Path
 from typing import Optional
 
 from hstream import uploads
 from hstream.runner import execute_user_script
 
 APP_PATH = "/home/pyodide/app.py"
+
+
+def _import_bundled_plugins() -> None:
+    """Import the plugins ``hstream build`` bundled (there are no entry points
+    in Pyodide); importing one registers its components (``hs.wa``)."""
+    listing = Path(__file__).with_name("bundled_plugins.json")
+    if listing.is_file():
+        for module in json.loads(listing.read_text()):
+            importlib.import_module(module)
+
+
+_import_bundled_plugins()
 
 # Component values keyed by component key: the browser's ``request.session``.
 session: dict = {}
