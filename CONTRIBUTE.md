@@ -11,41 +11,20 @@ hstream run your_test_script.py  # Test the library manually with a script
 
 ## Deploy
 
-We use automatic versioning and deployment with hatch-vcs and GitHub Actions.
+The version is set by hand in `pyproject.toml` (`version = "0.6.0"`).
+`.github/workflows/publish.yml` runs on every push to `main` (or by hand from
+the Actions tab): it runs the fast tests, `uv build`s, and `uv publish`es with
+`--check-url`, so a version already on PyPI is skipped. Only a version bump
+publishes.
 
-### How It Works:
+To release:
 
-```
-Push to main → Tests pass → Auto-create tag → Build with version → Publish to PyPI → Create GitHub release
-```
+1. Bump `version` in `pyproject.toml`, e.g. `0.6.0` → `0.6.1`.
+2. Merge to `main`.
+3. Check https://pypi.org/project/hstream/ a few minutes later.
 
-Every push to the main branch will:
-1. Run all tests
-2. Automatically create a new git tag (patch version bump: v0.1.58 → v0.1.59)
-3. Build the package with the version from the tag
-4. Publish to PyPI automatically
-5. Create a GitHub release with changelog
-
-### Important: Initial Setup Needed
-
-Before the auto-versioning works, you need to create an initial tag:
-
-```bash
-# Switch to main branch and create initial tag
-git checkout main
-git tag v0.1.58  # Use the next version number
-git push origin v0.1.58
-```
-
-After that, every push to main will auto-increment the patch version.
-
-### Manual Version Bumps
-
-The default is to bump the patch version (0.1.X), but you can control the version bump with commit messages:
-
-- **Patch bump** (default): `git commit -m "fix: bug fix"`
-- **Minor bump**: `git commit -m "feat: new feature"`
-- **Major bump**: `git commit -m "feat!: breaking change"`
+The workflow needs the `PYPI_TOKEN` repository secret. It does not create git
+tags or GitHub releases.
 
 ## Tests
 

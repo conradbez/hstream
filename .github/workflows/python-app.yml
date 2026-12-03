@@ -10,8 +10,6 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
-      with:
-        fetch-depth: 0  # Fetch all history for versioning
 
     - name: Install uv
       uses: astral-sh/setup-uv@v7
@@ -37,59 +35,3 @@ jobs:
     - name: End-to-end tests (live HTTP + Playwright)
       run: |
         uv run pytest -m e2e --reruns 2
-
-  publish:
-    needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write  # Allows pushing tags
-
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v5
-      with:
-        fetch-depth: 0  # Fetch all history for versioning
-        token: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@v7
-      with:
-        enable-cache: true
-
-    - name: Install dependencies
-      run: |
-        uv sync
-
-    - name: Bump version and push tag
-      id: tag_version
-      uses: mathieudutour/github-tag-action@v6.1
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        default_bump: patch
-        tag_prefix: v
-
-    # github-tag-action pushes the new tag straight to the remote, so the local
-    # checkout never sees it. Without this fetch hatch-vcs falls back to the
-    # previous tag and builds a dev version with a local identifier
-    # (e.g. 0.4.1.dev3+gfd3a366), which PyPI rejects with a 400.
-    - name: Fetch the tag just created
-      run: |
-        git fetch --tags --force
-
-    - name: Build package
-      run: |
-        uv build
-
-    - name: Publish package to PyPI
-      env:
-        UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
-      run: |
-        uv publish
-
-    - name: Create GitHub Release
-      uses: ncipollo/release-action@v1
-      with:
-        tag: ${{ steps.tag_version.outputs.new_tag }}
-        name: Release ${{ steps.tag_version.outputs.new_tag }}
-        body: ${{ steps.tag_version.outputs.changelog }}
