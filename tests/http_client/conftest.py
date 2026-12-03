@@ -50,4 +50,6 @@ def content(html: str) -> str:
 
 
 def nav(html: str) -> str:
-    return html.split('<div id="hs-nav">', 1)[1].split("</div></nav><main", 1)[0]
+    """The first ``<nav>`` element rendered by ``hs.nav`` ("" if there is none)."""
+    match = re.search(r"<nav>.*?</nav>", html, re.S)
+    return match.group(0) if match else ""

@@ -273,14 +273,18 @@ class Components(ComponentsGeneric):
             self.stag(
                 "input", ("type", "hidden"), ("name", "hs_multiple"), ("value", "1")
             )
-            with self.tag("details", ("class", "dropdown")):
-                with self.tag("summary", ("style", "overflow:hidden;")):
-                    for v in selected:
-                        with self.tag("kbd"):
-                            self.text(str(v))
+            with self.tag("details", ("class", "dropdown hs-multiselect")):
+                with self.tag("summary"):
+                    with self.tag("span", ("class", "hs-chips")):
+                        if not selected:
+                            with self.tag("span", ("class", "hs-placeholder")):
+                                self.text("Select...")
+                        for v in selected:
+                            with self.tag("span", ("class", "hs-chip")):
+                                self.text(str(v))
                 with self.tag("ul"):
-                    with self.tag("li"):
-                        for option in label:
+                    for option in label:
+                        with self.tag("li"):
                             with self.tag("label"):
                                 self.stag(
                                     "input",
@@ -290,9 +294,9 @@ class Components(ComponentsGeneric):
                                     ("checked", "" if option in selected else None),
                                 )
                                 self.text(str(option))
-                    with self.tag("li"):
+                    with self.tag("li", ("class", "hs-multiselect-actions")):
                         with self.tag("button", ("type", "submit")):
-                            self.text("submit")
+                            self.text("Apply")
         return to_list
 
     @component_wrapper
@@ -333,8 +337,9 @@ class Components(ComponentsGeneric):
         )
         return lambda x: _to_number(x, fallback)
 
+    @component_wrapper
     def nav(self, label: List[str], key: str = None, default_value=None, **kwargs):
-        """Navigation bar rendered in the page's nav region (``#hs-nav``).
+        """Navigation bar (a ``<nav>``) rendered where it is called.
 
         Args:
             label (list): Item names (strings), or functions that render
@@ -345,15 +350,6 @@ class Components(ComponentsGeneric):
         Returns:
             str: The selected item.
         """
-        tree = current_tree()
-        tree.push(tree.nav)
-        try:
-            return self._nav(label, key=key, default_value=default_value, **kwargs)
-        finally:
-            tree.pop(tree.nav)
-
-    @component_wrapper
-    def _nav(self, label, key=None, default_value=None, **kwargs):
         with self.tag("nav"):
             with self.tag("ul"):
                 for item in label:

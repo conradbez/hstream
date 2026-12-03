@@ -1,6 +1,6 @@
 [project]
 name = "hstream"
-version = "0.6.0"
+version = "0.7.0"
 description = "Turn Python scripts into interactive web apps: plain HTML over HTTP with Django and htmx."
 authors = [{ name = "Conrad", email = "conradbez1@gmail.com" }]
 readme = "README.md"

@@ -1,4 +1,4 @@
-"""RenderTree, Slot, placeholders, hs.html and context isolation (T-TREE-*, T-NAV-03/04/06, T-CONC-02)."""
+"""RenderTree, Slot, placeholders, hs.html and context isolation (T-TREE-*, T-NAV-*, T-CONC-02)."""
 
 import re
 import threading
@@ -14,14 +14,11 @@ def main_html(html):
     return html.split('id="hs-content">', 1)[1]
 
 
-def nav_html(html):
-    return html.split('<div id="hs-nav">', 1)[1].split("</div></nav><main", 1)[0]
-
-
-def test_render_has_nav_and_main_regions(run):
+def test_render_is_the_main_region(run):
     html = run(lambda: hs.markdown("hi")).html
-    assert html.startswith('<nav class="container"><div id="hs-nav">')
-    assert '<main class="container" id="hs-content">' in html
+    assert html.startswith('<main class="container" id="hs-content">')
+    assert html.endswith("</main>")
+    assert "hs-nav" not in html
     assert "hi" in main_html(html)
 
 
@@ -173,14 +170,15 @@ def test_explicit_key_overrides_structural_key(run):
     assert 'id="container_for_name"' in r.html
 
 
-def test_nav_renders_in_nav_region(run):  # T-NAV-01 (unit side)
+def test_nav_renders_inline_where_called(run):  # T-NAV-01 (unit side)
     def script():
         hs.markdown("body")
         return hs.nav(["Home", "About"])
 
     r = run(script)
-    assert "Home" in nav_html(r.html) and "About" in nav_html(r.html)
-    assert "Home" not in main_html(r.html)
+    html = main_html(r.html)
+    assert html.index("body") < html.index("<nav>") < html.index("Home")
+    assert 'id="container_for_hs_main_1"' in html
     assert "hyperscript" not in r.html and "display:none" not in r.html
     assert r.value is None
 
@@ -191,39 +189,50 @@ def test_nav_returns_and_marks_the_selected_item(run):
     assert re.search(r'new_value=About"><a aria-current="page"', r.html)
 
 
-def test_nav_bar_context_manager(run):  # T-NAV-03
+def test_out_of_order_header_via_placeholder(run):  # T-NAV-04
     def script():
-        with hs.nav_bar:
-            hs.markdown("**Brand**")
-            hs.button("Logout")
-        hs.markdown("body")
-
-    r = run(script)
-    nav = nav_html(r.html)
-    assert "<strong>Brand</strong>" in nav and "Logout" in nav
-    assert "Brand" not in main_html(r.html)
-
-
-def test_out_of_order_nav_bar_write(run):  # T-NAV-04
-    def script():
+        header = hs.placeholder()
+        hs.nav(["Home"])
         items = ["a", "b", "c"]
         for item in items:
             hs.markdown(item)
-        hs.nav_bar.markdown(f"COUNT={len(items)}")
+        header.markdown(f"COUNT={len(items)}")
+
+    html = run(script).html
+    assert html.index("COUNT=3") < html.index("<nav>")
+
+
+def test_nav_bar_renders_where_called(run):  # T-NAV-03
+    def script():
+        hs.markdown("before")
+        with hs.nav_bar:
+            hs.markdown("**Brand**")
+            page = hs.nav(["Home"])
+        hs.markdown("after")
+        return page
 
     r = run(script)
-    assert "COUNT=3" in nav_html(r.html)
-    assert r.index("COUNT=3") < r.index('id="hs-content"')
+    html = main_html(r.html)
+    assert html.index("before") < html.index('<nav class="hs-nav-bar">')
+    assert (
+        html.index("<strong>Brand</strong>") < html.index("Home") < html.index("after")
+    )
+    assert r.value is None
 
 
-def test_nav_bar_does_not_clear_existing_nav(run):
+def test_nav_bar_on_a_placeholder_renders_there(run):  # T-NAV-04
     def script():
-        hs.nav(["Home"])
-        with hs.nav_bar:
-            hs.markdown("extra")
+        header = hs.placeholder()
+        hs.markdown("body")
+        with header.nav_bar:
+            hs.markdown("TOP")
+        with header.nav_bar:  # a placeholder still replaces what it held
+            hs.markdown("TOP2")
 
-    nav = nav_html(run(script).html)
-    assert "Home" in nav and "extra" in nav
+    html = main_html(run(script).html)
+    assert html.startswith('<div id="hs_main_0"><nav class="hs-nav-bar">')
+    assert html.index("TOP2") < html.index("body")
+    assert "TOP<" not in html and html.count("<nav") == 1
 
 
 def test_nav_with_function_items(run):  # T-NAV-06
@@ -231,12 +240,11 @@ def test_nav_with_function_items(run):  # T-NAV-06
         hs.markdown("CUSTOM")
 
     r = run(lambda: hs.nav([custom, "Home"]))
-    nav = nav_html(r.html)
-    assert nav.index("CUSTOM") < nav.index("Home")
+    assert r.html.index("CUSTOM") < r.html.index("Home")
 
 
-def test_empty_nav_region_when_nothing_written(run):  # T-NAV-05 (unit side)
-    assert '<div id="hs-nav"></div>' in run(lambda: hs.markdown("x")).html
+def test_no_nav_when_not_called(run):  # T-NAV-05 (unit side)
+    assert "<nav" not in run(lambda: hs.markdown("x")).html
 
 
 def test_hs_outside_a_run_raises_clear_error():

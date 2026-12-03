@@ -18,10 +18,10 @@ TIMEOUT = 20_000
 
 SCRIPT = """
 from hstream import hs
-with hs.nav_bar:
-    hs.markdown("**Brand**")
+header = hs.placeholder()
 name = hs.text_input("Name", key="name")
 hs.markdown(f"Hello **{name}**")
+header.markdown("**Brand**")
 if hs.button("Click me", key="btn"):
     hs.markdown("BUTTON WAS CLICKED")
 picked = hs.multiselect(["Red", "Green"], key="colours")
@@ -62,7 +62,7 @@ def test_browser_build_runs_and_morphs(built_page):
     page = built_page
     content = page.locator("#hs-content")
     expect(page.locator("#container_for_name")).to_be_visible(timeout=BOOT_TIMEOUT)
-    expect(page.locator("#hs-nav")).to_contain_text("Brand")
+    expect(page.locator("#hs_main_0")).to_contain_text("Brand")
     expect(page.locator("#hs-boot-status")).to_have_count(0)
 
     page.fill("#container_for_name input", "Ada")

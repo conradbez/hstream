@@ -75,25 +75,25 @@ hs.markdown(f"NAME={name}")
     expect(name).to_have_value("Kept")
 
 
-def test_nav_bar_custom_content_and_function_items(render):  # T-NAV-03, T-NAV-06
+def test_nav_function_items_and_header_placeholder(render):  # T-NAV-03, T-NAV-06
     page = render(
         """
 from hstream import hs
+header = hs.placeholder()
 def brand():
     hs.markdown("**Brand**")
-choice = hs.nav([brand, "Home", "Settings"], default_value="Home")
-with hs.nav_bar:
-    if hs.button("Logout"):
-        hs.markdown("LOGGED OUT")
+choice = hs.nav([brand, "Home", "Settings"], default_value="Home", key="nav")
 hs.markdown(f"PAGE={choice}")
+with header.nav_bar:
+    hs.markdown(f"HEADER={choice}")
 """
     )
-    nav = page.locator("#hs-nav")
+    nav = page.locator("#hs-content > div > nav")
     expect(nav.locator("strong")).to_have_text("Brand")
-    expect(nav.locator("button")).to_have_text("Logout")
-    expect(page.locator("#hs-content button")).to_have_count(0)
-    nav.locator("button").click()
-    expect(nav).to_contain_text("LOGGED OUT")
+    expect(page.locator("#hs_main_0 nav.hs-nav-bar")).to_have_text("HEADER=Home")
+    nav.locator("li a:has-text('Settings')").click()
+    expect(page.locator("#hs_main_0")).to_have_text("HEADER=Settings")
+    expect(page.locator("#hs-content")).to_contain_text("PAGE=Settings")
 
 
 def test_stale_nav_clears(render):  # T-NAV-05
@@ -104,10 +104,9 @@ if not hs.checkbox("Hide nav", key="hide"):
     hs.nav(["Home", "About"])
 """
     )
-    expect(page.locator("#hs-nav li")).to_have_count(2)
+    expect(page.locator("nav li")).to_have_count(2)
     page.locator("input[type=checkbox]").click()
-    expect(page.locator("#hs-nav li")).to_have_count(0)
-    expect(page.locator("#hs-nav")).to_be_empty()
+    expect(page.locator("nav")).to_have_count(0)
 
 
 def test_focused_input_keeps_focus_and_caret(render):  # T-UI-01

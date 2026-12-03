@@ -13,7 +13,7 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | **1. Unit** | `pytest` (pure Python, no Django/server) | ~ms | `RenderTree`, `Slot`, `TagNode`, `SlotHandle`, `ContextVar` isolation, structural path IDs, duplicate-key errors, component HTML escaping & formatting functions, custom `@component`. | HTTP routing, Django sessions, htmx DOM morphing. |
 | **2. In-Process HTTP** | `pytest` + Django `Client` (no subprocess, no browser) | ~10ms/test | Exact HTTP contract (`GET /`, `POST /set_component_value`), session persistence & reset, multipart file uploads, error cards, concurrent sessions, and **LLM-agent plain-HTML round-trips**. | Real browser JS/htmx 4 behavior, focus/caret, CSS visibility, CLI startup. |
 | **3. Live HTTP / `curl`** | `urllib` (cookie jar) against a real `hstream run` process | ~1–2s | End-to-end CLI startup (`hstream run`, `PORT`, paths with spaces), real cookie-jar round-trips, plain-HTML self-describing agent workflow with **zero JavaScript**. | Browser DOM morphing, focus preservation, visual layout. |
-| **4. Browser E2E** | `pytest` + Playwright Chromium against real server | ~2–5s/test | Real htmx 4 `innerMorph` behavior, focus & caret preservation, Enter-key submit blocking, `#spinner` indicator, in-flight input locking, `#hs-nav` visibility, file picker, matplotlib PNG rendering, zero JS errors. | Fast granular unit edge cases (too slow to duplicate here). |
+| **4. Browser E2E** | `pytest` + Playwright Chromium against real server | ~2–5s/test | Real htmx 4 `innerMorph` behavior, focus & caret preservation, Enter-key submit blocking, `#spinner` indicator, in-flight input locking, nav visibility, file picker, matplotlib PNG rendering, zero JS errors. | Fast granular unit edge cases (too slow to duplicate here). |
 
 ---
 
@@ -35,15 +35,15 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-TREE-10` | Explicit `key=` override & duplicate-key error | Unit, HTTP | Two components with same explicit `key="dup"` → `RenderTree` records duplicate-key error card cleanly without crashing or needing BeautifulSoup. |
 | `T-TREE-11` | Conditional branch shifts with explicit `key=` | HTTP, Playwright | Toggling a checkbox inserts a markdown block above `hs.text_input("Name", key="name")` → typed value for `"name"` survives because explicit key is stable. |
 
-### B. Nav Bar & Named Regions (`#hs-nav`)
+### B. Nav Bar
 
 | ID | Test Case | Strategy | Specific Edge Cases / Assertions |
 | :--- | :--- | :--- | :--- |
-| `T-NAV-01` | `hs.nav(...)` renders visibly inside `#hs-nav` | HTTP, Playwright | `#hs-nav nav li a` has expected items and is **visible** (`to_be_visible()`), **not** inside `#hs-content`, and **no** `hyperscript` script tag is loaded. *(Un-xfails `test_nav_is_visible_to_the_user`.)* |
-| `T-NAV-02` | Clicking nav item switches page & persists selection | HTTP, Playwright | Clicking `"About"` posts `new_value=About` and renders `"PAGE=About"` in `#hs-content` while keeping nav visible in `#hs-nav`. |
-| `T-NAV-03` | Custom nav content via `with hs.nav_bar:` | Unit, Playwright | `with hs.nav_bar: hs.markdown("**Brand**"); hs.button("Logout")` renders both inside `#hs-nav`, separate from `#hs-content`. |
-| `T-NAV-04` | Out-of-order write to `hs.nav_bar` | Unit, HTTP | Writing to `hs.nav_bar` at the *end* of the script (e.g., showing computed item count in nav) still renders inside `#hs-nav` at the top of the page. |
-| `T-NAV-05` | Stale nav clears when omitted on rerun | HTTP, Playwright | Page 1 renders `hs.nav_bar`; interaction switches to state without nav → `<div id="hs-nav"></div>` becomes empty after `innerMorph` (no ghost nav items). |
+| `T-NAV-01` | `hs.nav(...)` renders visibly where it is called | HTTP, Playwright | `#hs-content nav li a` has expected items in script order and is **visible**; there is no `#hs-nav` region and **no** `hyperscript` script tag is loaded. |
+| `T-NAV-02` | Clicking nav item switches page & persists selection | HTTP, Playwright | Clicking `"About"` posts `new_value=About` and renders `"PAGE=About"` in `#hs-content` while the nav stays visible. |
+| `T-NAV-03` | `with hs.nav_bar:` renders where called | Unit, Playwright | Content inside `with hs.nav_bar:` lands in a `<nav class="hs-nav-bar">` at that position in script order. |
+| `T-NAV-04` | `with header.nav_bar:` on a placeholder | Unit, Playwright | A nav bar written to a placeholder at the *end* of the script renders where the placeholder was reserved, replaces earlier content, and updates when the selection changes. |
+| `T-NAV-05` | Stale nav clears when omitted on rerun | HTTP, Playwright | Page 1 renders `hs.nav`; interaction switches to state without nav → no `<nav>` remains after `innerMorph` (no ghost nav items). |
 | `T-NAV-06` | Callable items in `hs.nav([fn, "Home"])` | Unit, Playwright | Preserves existing support for function items inside `hs.nav(...)` (`demo/nav_bar.py` pattern). |
 
 ### C. Core Components & Input Round-Trips
@@ -68,8 +68,8 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 
 | ID | Test Case | Strategy | Specific Edge Cases / Assertions |
 | :--- | :--- | :--- | :--- |
-| `T-HTTP-01` | `GET /` returns full rendered HTML immediately | HTTP, `curl` | Status `200`, contains `<!DOCTYPE html>`, `#hs-nav`, `#hs-content`, and the script's rendered text—**without** executing any JavaScript or calling a second endpoint. |
-| `T-HTTP-02` | `POST /set_component_value` returns updated HTML in 1 hop | HTTP, `curl` | Single `POST` with session cookie returns `200` with updated `#hs-nav` + `#hs-content` HTML reflecting the new value immediately. |
+| `T-HTTP-01` | `GET /` returns full rendered HTML immediately | HTTP, `curl` | Status `200`, contains `<!DOCTYPE html>`, `#hs-content`, and the script's rendered text—**without** executing any JavaScript or calling a second endpoint. |
+| `T-HTTP-02` | `POST /set_component_value` returns updated HTML in 1 hop | HTTP, `curl` | Single `POST` with session cookie returns `200` with updated `#hs-content` HTML reflecting the new value immediately. |
 | `T-HTTP-03` | End-to-end LLM-agent workflow (HTML discovery → POST → HTML read) | HTTP, `curl` | Agent fetches `GET /` (saves cookie), parses `hx-post="/set_component_value?component_id=..."` directly from `<input>`/`<button>` markup (no hardcoded keys!), `POST`s input, reads plain semantic HTML output back, clicks nav to change page, reads new page HTML. |
 | `T-HTTP-04` | Session reset on fresh `GET /` | HTTP, `curl` | After `POST` sets `name="Alice"`, a fresh `GET /` resets session back to default state (matching browser refresh expectations). |
 | `T-HTTP-05` | Missing / unknown `component_id` on `POST` | HTTP | `POST /set_component_value` without `component_id` returns a clean `400` (or safe fallback) instead of a 500 traceback. |
@@ -180,12 +180,12 @@ Where each test ID is implemented (all passing).
 | `T-TREE-09` | `test_structural_ids_in_loops`, `test_structural_ids_are_deterministic_across_runs` | `test_loop_inputs_round_trip_independently` | | |
 | `T-TREE-10` | `test_duplicate_explicit_key_renders_error_card`, `test_overwriting_a_placeholder_is_not_a_duplicate` | `test_duplicate_key_over_http` | | |
 | `T-TREE-11` | | `test_explicit_key_survives_conditional_shift` | | `test_ui.py::test_explicit_key_survives_conditional_shift` |
-| `T-NAV-01` | `test_nav_renders_in_nav_region` | `test_nav_clicks_and_stale_nav_clears` | | `test_components.py::test_nav_is_visible_to_the_user`, `test_nav_renders_items` |
+| `T-NAV-01` | `test_nav_renders_inline_where_called` | `test_nav_clicks_and_stale_nav_clears` | | `test_components.py::test_nav_is_visible_to_the_user`, `test_nav_renders_items` |
 | `T-NAV-02` | `test_nav_returns_and_marks_the_selected_item` | `test_nav_clicks_and_stale_nav_clears`, `test_agent_discovers_actions_from_html` | `test_agent_workflow_over_real_http` | `test_components.py::test_nav_click_switches_page` |
-| `T-NAV-03` | `test_nav_bar_context_manager`, `test_nav_bar_does_not_clear_existing_nav` | | | `test_ui.py::test_nav_bar_custom_content_and_function_items` |
-| `T-NAV-04` | `test_out_of_order_nav_bar_write` | | | |
-| `T-NAV-05` | `test_empty_nav_region_when_nothing_written` | `test_nav_clicks_and_stale_nav_clears` | | `test_ui.py::test_stale_nav_clears` |
-| `T-NAV-06` | `test_nav_with_function_items` | | | `test_ui.py::test_nav_bar_custom_content_and_function_items` |
+| `T-NAV-03` | `test_nav_bar_renders_where_called` | | | |
+| `T-NAV-04` | `test_nav_bar_on_a_placeholder_renders_there`, `test_out_of_order_header_via_placeholder` | | | `test_ui.py::test_nav_function_items_and_header_placeholder` |
+| `T-NAV-05` | `test_no_nav_when_not_called` | `test_nav_clicks_and_stale_nav_clears` | | `test_ui.py::test_stale_nav_clears` |
+| `T-NAV-06` | `test_nav_with_function_items` | | | `test_ui.py::test_nav_function_items_and_header_placeholder` |
 | `T-COMP-01` | `test_markdown_renders_html_and_non_strings` | | | `test_basic.py::test_markdown` |
 | `T-COMP-02` | `test_text_input_escapes_value`, `test_text_input_cleared_value_does_not_revert_to_default` | `test_text_input_escaping_and_clearing` | | `test_basic.py::test_text` |
 | `T-COMP-03` | `test_number_input_parsing`, `test_number_input_zero_default_is_kept` | `test_number_input_zero_and_negative` | | `test_basic.py::test_number_input` |
@@ -238,7 +238,7 @@ yattag-compatible `hs.doc` API, and wrong HTTP methods return `405`.
 
 ## Bugs Found and Fixed During the Migration
 
-1. **`test_nav_is_visible_to_the_user`** (was `xfail`): `hs.nav` now renders straight into `#hs-nav`; hyperscript is gone. The test passes without the mark.
+1. **`test_nav_is_visible_to_the_user`** (was `xfail`): `hs.nav` now renders a plain visible `<nav>`; hyperscript is gone. The test passes without the mark.
 2. **`test_multiselect_submit_round_trips_selection`** (was `xfail`): checkboxes are named `new_value` and the form carries `hs_multiple`, so the view stores the checked list (`[]` when none). The test passes without the mark and now also checks unchecking all.
 3. **Fixed sleeps / body-wide asserts** in the old `tests/1_basic_test.py`: replaced by `tests/e2e/test_basic.py` with auto-retrying `expect(...)` scoped to `#hs-content` / `#hs-nav`.
 4. **Session-wide server for every run**: replaced by the session-scoped `live_server` fixture, used only by `tests/live` and `tests/e2e`.

@@ -129,24 +129,24 @@ hs.markdown(f'PAGE={page}')
 
 def test_nav_renders_items(render):
     page = render(NAV)
-    items = page.locator("#hs-nav nav li a")
+    items = page.locator("#hs-content nav li a")
     expect(items).to_have_count(2)
     expect(items.nth(0)).to_have_text("Home")
     expect(items.nth(1)).to_have_text("About")
-    hx_post = page.locator("#hs-nav nav li").nth(1).get_attribute("hx-post")
+    hx_post = page.locator("#hs-content nav li").nth(1).get_attribute("hx-post")
     assert "new_value=About" in hx_post, hx_post
 
 
 def test_nav_is_visible_to_the_user(render):  # T-NAV-01
     page = render(NAV)
-    expect(page.locator("#hs-nav nav")).to_be_visible()
-    expect(page.locator("#hs-content nav")).to_have_count(0)
+    expect(page.locator("#hs-content nav")).to_be_visible()
+    expect(page.locator("#hs-nav")).to_have_count(0)
     expect(page.locator("script[src*=hyperscript]")).to_have_count(0)
 
 
 def test_nav_click_switches_page(render):  # T-NAV-02
     page = render(NAV)
-    page.locator("#hs-nav li a:has-text('About')").click()
+    page.locator("#hs-content nav li a:has-text('About')").click()
     expect(page.locator("#hs-content")).to_contain_text("PAGE=About")
-    expect(page.locator("#hs-nav nav")).to_be_visible()
-    expect(page.locator("#hs-nav a[aria-current=page]")).to_have_text("About")
+    expect(page.locator("#hs-content nav")).to_be_visible()
+    expect(page.locator("nav a[aria-current=page]")).to_have_text("About")

@@ -6,7 +6,7 @@ JavaScript side (``hstream_browser.js``) writes the user's script to
 the HTML ``run_script`` returns to htmx, which morphs it into ``#hs-app``.
 
 The script runs through the same ``execute_user_script`` as on the server, so
-keys, placeholders, the nav bar and error cards behave identically. State lives
+keys, placeholders, nav and error cards behave identically. State lives
 in a plain dict instead of a Django session.
 
 It must stay importable without Django so Pyodide only has to install yattag

@@ -11,7 +11,7 @@ Every component gets a key, used for its session value and its HTML ids
 
 - Without `key=`, the key is the component's **position** in the page:
   `hs_main_0`, `hs_main_1`, ... (`hs_main_2_0` for the first child of the third
-  item, `hs_nav_0` in the nav bar). Loops and helper functions get distinct
+  item). Loops and helper functions get distinct
   keys automatically.
 - Pass `key="..."` to pin it. Do this for inputs whose position changes, for
   example below an `if` that sometimes renders something, or the input loses
@@ -36,7 +36,7 @@ Every component gets a key, used for its session value and its HTML ids
 | `hs.number_input(label, default_value=0)` | `int` or `float`; `default_value` when the box is empty. |
 | `hs.slider(label, minValue, maxValue, default_value=None)` | `int`/`float`; starts at `minValue` when no default is given. |
 | `hs.select_box(options, default_value=None)` | The selected option (the original object, not its string). |
-| `hs.multiselect(options, default_value=None)` | `list` of checked options; `[]` when none are checked. Submitted with its "submit" button. |
+| `hs.multiselect(options, default_value=None)` | `list` of checked options; `[]` when none are checked. Selected options show as chips; the "Apply" button submits. |
 | `hs.checkbox(label, default_value=False)` | `bool`. |
 | `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container. |
 | `hs.file_upload(label, accept="*")` | The uploaded file's path, e.g. `tmp/3f2a…/data.csv` (pass it to `open()` / `pd.read_csv()`), or `None`. Each session's uploads go in their own folder under `./tmp/`, and only that folder's files are returned. Shows a Remove button once a file is uploaded. |
@@ -89,9 +89,8 @@ shows the spinner for three seconds and then "Step 2".
 
 ### `hs.nav(items, default_value=None)`
 
-A navigation bar rendered in the page's nav region (`#hs-nav`) wherever it is
-called from. Returns the selected item. Items are strings, or functions that
-render custom nav content:
+A navigation bar (`<nav>`) rendered where it is called. Returns the selected
+item. Items are strings, or functions that render custom nav content:
 
 ```python
 def brand():
@@ -107,19 +106,23 @@ The selected item gets `aria-current="page"`.
 
 ### `hs.nav_bar`
 
-The nav region itself, usable like a placeholder that adds rather than
-replaces:
+A `<nav>` bar at the current position, whose contents sit on one row:
 
 ```python
 with hs.nav_bar:
     hs.markdown("**MyApp**")
-    if hs.button("Logout"):
-        ...
-
-hs.nav_bar.markdown(f"{count} items")  # can be written at the end of the script
+    page = hs.nav(["Home", "About"], key="page")
 ```
 
-When a rerun writes nothing to the nav region it renders empty.
+Use it on a placeholder to put the bar there, for content only known later in
+the script:
+
+```python
+header = hs.placeholder()
+...
+with header.nav_bar:
+    hs.markdown(f"{count} items")
+```
 
 ## Custom components
 

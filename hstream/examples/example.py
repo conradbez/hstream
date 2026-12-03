@@ -44,6 +44,15 @@ else:
         hs.markdown(
             f"Your number is {'*even*' if int(user_number) % 2 == 0 else '*odd*'}"
         )
+
+    with hs.html("header"):
+        hs.markdown("## Placeholders fill content out of order")
+    with hs.html("article"):
+        # Reserve a spot at the top, fill it after the inputs below are read.
+        summary = hs.placeholder()
+        quantity = hs.slider("Quantity", 1, 10, default_value=3, key="qty")
+        price = hs.number_input("Price per item", default_value=5, key="price")
+        summary.markdown(f"**Total: {quantity * float(price):.2f}**")
     with hs.html("header"):
         hs.markdown("## HStream also supports displaying plots")
     with hs.html("section"):

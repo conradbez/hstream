@@ -18,7 +18,7 @@ def test_get_returns_full_rendered_page(app):  # T-HTTP-01
     html = response.content.decode()
     assert response.status_code == 200
     assert html.startswith("<!DOCTYPE html>")
-    assert 'id="hs-nav"' in html and 'id="hs-content"' in html
+    assert 'id="hs-content"' in html
     assert "What&#x27;s your name?" in html or "What's your name?" in html
     assert "hyperscript" not in html and "run_hs" not in html
     assert "<title>app</title>" in html  # the script's filename
@@ -32,7 +32,7 @@ def test_post_returns_updated_fragment_in_one_hop(app):  # T-HTTP-02
     )
     html = response.content.decode()
     assert response.status_code == 200
-    assert html.startswith('<nav class="container">')
+    assert html.startswith('<main class="container" id="hs-content">')
     assert "<!DOCTYPE" not in html
     assert "Hello, <strong>Ada</strong>!" in html
     assert 'value="Ada"' in html
@@ -54,7 +54,8 @@ def test_agent_discovers_actions_from_html(app):  # T-HTTP-03
     page = client.get("/").content.decode()
 
     # Find the text box's endpoint from the markup alone - no hardcoded keys.
-    text_input_url = next(u for u in post_targets(content(page)))
+    # Nav items carry their value in the URL; the text box posts it in the body.
+    text_input_url = next(u for u in post_targets(page) if "new_value=" not in u)
     page = client.post(text_input_url, {"new_value": "Agent42"}).content.decode()
     assert "Hello, <strong>Agent42</strong>!" in page
 
@@ -291,21 +292,20 @@ if page == "Bare":
     ).content.decode()
     assert "PAGE=About" in content(html) and "About" in nav(html)
 
-    # A script that only sometimes renders a nav bar leaves #hs-nav empty otherwise.
+    # A script that only sometimes renders a nav bar has no <nav> otherwise.
     client = app(
         """
 from hstream import hs
 hide = hs.checkbox("Hide nav", key="hide")
 if not hide:
-    with hs.nav_bar:
-        hs.markdown("NAVITEM")
+    hs.nav(["NAVITEM"], key="nav")
 """
     )
     assert "NAVITEM" in nav(client.get("/").content.decode())
     html = client.post(
         "/set_component_value?component_id=hide&new_value=true"
     ).content.decode()
-    assert '<div id="hs-nav"></div>' in html
+    assert "<nav" not in html and "NAVITEM" not in html
 
 
 def test_text_input_escaping_and_clearing(app):  # T-COMP-02

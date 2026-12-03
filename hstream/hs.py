@@ -1,7 +1,7 @@
 from hstream.components.components import Components
 from hstream.components.styling_components import StyledComponents
 from hstream.context import current_tree
-from hstream.tree import SlotHandle
+from hstream.tree import SlotHandle, TagContext
 
 
 class hs(Components, StyledComponents):
@@ -30,7 +30,18 @@ class hs(Components, StyledComponents):
     empty = placeholder
 
     @property
-    def nav_bar(self) -> SlotHandle:
-        """The page's nav region (``#hs-nav``): ``with hs.nav_bar: ...``."""
-        tree = current_tree()
-        return SlotHandle(tree, tree.nav, self)
+    def nav_bar(self) -> TagContext:
+        """A ``<nav>`` bar at the current position; its contents sit on one row.
+
+        Example::
+
+            with hs.nav_bar:
+                hs.markdown("**MyApp**")
+                page = hs.nav(["Home", "About"])
+
+            header = hs.placeholder()
+            ...
+            with header.nav_bar:           # renders where the placeholder is
+                hs.markdown(f"{count} items")
+        """
+        return current_tree().tag("nav", klass="hs-nav-bar")

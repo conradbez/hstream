@@ -26,11 +26,28 @@ hstream run example.py  # http://127.0.0.1:8000
 - **Linear scripts.** Inputs return values; each interaction reruns the script top to bottom.
 - **Components:** markdown, text/number inputs, sliders, select boxes, multiselects, checkboxes, buttons, file uploads, matplotlib plots, pandas tables. [Full list](docs/features/components.md).
 - **Placeholders:** `p = hs.placeholder()` reserves a spot to fill or overwrite later in the script.
-- **Navigation:** `hs.nav(["Home", "About"])` and `with hs.nav_bar:` render into the page's nav bar.
+- **Navigation:** `page = hs.nav(["Home", "About"])` and `with hs.nav_bar:` render a nav bar where you call them (or in a placeholder: `with header.nav_bar:`).
 - **Your own HTML:** `with hs.html("section"):`, Pico CSS theming, and `@component` for custom components.
 - **Agent friendly:** `GET /` returns the rendered page, and each control's `hx-post` URL is in the HTML, so another program (or LLM agent) can drive the app with plain HTTP and a cookie jar.
 - **Easy deployment:** `hstream deploy app.py` writes a Dockerfile.
 - **No server option:** `hstream build app.py --serve` builds a static site that runs in the browser with Pyodide ([details](docs/features/browser.md)).
+
+## In the browser (Pyodide)
+
+The same script also runs with no server: `hstream build` writes a static site
+where [Pyodide](https://pyodide.org) runs your Python in the visitor's browser.
+
+```bash
+hstream build app.py          # writes dist/ (index.html, hstream_browser.js, hstream.zip, app.py)
+hstream build app.py --serve  # build and serve on http://127.0.0.1:8000
+```
+
+Host `dist/` on any static host (GitHub Pages, S3, Netlify), or put it in an
+existing page with `<iframe src="dist/index.html"></iframe>`. hstream boots
+Pyodide itself, so you don't need a PyScript `<script type="py">` tag (and
+that route isn't supported). Pyodide's own packages (numpy, pandas,
+matplotlib) load from your imports; add other PyPI packages with `-r`. See
+[docs/features/browser.md](docs/features/browser.md).
 
 See [motivation.md](./motivation.md) for the rationale and [architecture.md](./architecture.md) for how it works. More examples are in [demo/](./demo) (`hstream run demo/nav_bar.py` browses them).
 

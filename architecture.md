@@ -21,7 +21,7 @@ flowchart LR
     Views --> Session["Signed-cookie session (component values)"]
     Views --> Runner["execute_user_script (compile + exec)"]
     Runner --> Facade["hs facade / SlotHandle"]
-    Facade --> Tree["Per-request RenderTree (nav + main + slots)"]
+    Facade --> Tree["Per-request RenderTree (main + slots)"]
     Tree -->|"plain semantic HTML"| Views
     Views -->|"200 OK (HTML)"| Client
 ```
@@ -41,7 +41,7 @@ sequenceDiagram
     Client->>Django: GET /
     Django->>Django: Flush session (fresh visit)
     Django->>Runner: Run script with a fresh RenderTree bound to ContextVars
-    Runner-->>Django: tree.render() = nav + main HTML
+    Runner-->>Django: tree.render() = main HTML
     Django-->>Client: 200 OK: format_html.html with #hs-app filled in
 ```
 
@@ -75,7 +75,7 @@ Defined in `hstream/django_server/hs/urls.py`:
 | Endpoint | Method | Behaviour | Response |
 | :--- | :--- | :--- | :--- |
 | `/` | `GET` | Flushes the session, runs the script, renders `format_html.html` with `#hs-app` filled in. | Full HTML document |
-| `/set_component_value?component_id=<key>` | `POST` | Stores the value (see below), reruns the script. `400` without `component_id`. | `<nav class="container">…</nav><main class="container" id="hs-content">…</main>` |
+| `/set_component_value?component_id=<key>` | `POST` | Stores the value (see below), reruns the script. `400` without `component_id`. | `<main class="container" id="hs-content">…</main>` |
 
 The stored value is, in order of precedence: an uploaded file named
 `new_value` (saved to `./tmp/<session folder>/<basename>`; the value is that
@@ -95,29 +95,29 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 ### 1. Render tree (`hstream/tree.py`)
 
 - `HtmlLeaf` (escaped text or raw HTML), `TagNode` (an element with children)
-  and `Slot` (a region: `mode="append"` for nav/main, `"replace"` for
+  and `Slot` (a region: `mode="append"` for main, `"replace"` for
   placeholders).
-- `RenderTree` owns two root slots, `nav` (`#hs-nav`) and `main`
-  (`#hs-content`), plus `active_stack` (where the next node goes, starting at
-  `main`) and `seen_keys` (a `Counter` of component keys).
+- `RenderTree` owns one root slot, `main` (`#hs-content`), plus
+  `active_stack` (where the next node goes, starting at `main`) and
+  `seen_keys` (a `Counter` of component keys).
 - `tree.tag(...)` attaches a `TagNode` when called and makes it the insertion
   point while its `with` block is open; `text`, `asis`, `attr`, `stag` and
   `line` mirror yattag's API. Attribute and text escaping use yattag's helpers.
-- `render()` serialises nav then main, and appends a duplicate-key error card
+- `render()` serialises main, and appends a duplicate-key error card
   if any key was used more than once.
 
-### 2. Placeholders and the nav region
+### 2. Placeholders
 
 - `hs.placeholder()` (alias `hs.empty()`) attaches a `"replace"` `Slot` at the
   current position and returns a `SlotHandle`. Calling any `hs` method on the
   handle clears the slot, renders into it, and restores the insertion point, so
   it can be filled out of order. `with handle:` clears it and collects
   everything rendered inside; `handle.clear()` empties it.
-- `hs.nav_bar` is a `SlotHandle` on the `"append"` nav slot: it adds without
-  clearing.
-- `hs.nav([...])` always renders into the nav slot, wherever it is called. If a
-  run renders nothing there, `#hs-nav` is empty and `innerMorph` removes the
-  stale items.
+- There are no named regions: `hs.nav([...])` and `with hs.nav_bar:` render a
+  `<nav>` where they are called. To put a nav bar somewhere else (typically the
+  top, filled once later values are known), create a placeholder there and use
+  `with header.nav_bar:`. A `SlotHandle` reads properties such as `nav_bar`
+  inside its slot, so the `<nav>` is attached to the placeholder.
 - A placeholder created inside `with hs.html(...)` lives in that `TagNode`, so
   it stays inside the element when filled later.
 
@@ -138,9 +138,9 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   reads the session value for the key, runs the rendering function inside the
   container, and returns the value through the function's formatter.
 - **Keys are structural**: a component's key is its parent's path plus its
-  index among the parent's element children (`hs_main_0`, `hs_main_2_0`,
-  `hs_nav_0`). Clearing a placeholder resets its counter, so replaced content
-  reuses the same ids and morphs in place. An explicit `key=` always wins and
+  index among the parent's element children (`hs_main_0`,
+  `hs_main_2_0`). Clearing a placeholder resets its counter, so replaced
+  content reuses the same ids and morphs in place. An explicit `key=` always wins and
   is recommended for inputs whose position depends on a condition.
 - Built-ins: `markdown`, `text_input`, `number_input`, `select_box`,
   `multiselect`, `slider`, `checkbox`, `button`, `nav`, `pyplot`,

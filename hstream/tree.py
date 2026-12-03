@@ -2,14 +2,14 @@
 
 Every script run builds one ``RenderTree``. Components, ``hs.html(...)`` tags
 and placeholders are nodes in it, so a placeholder reserved early in a script
-can be filled later and still render where it was reserved, and ``hs.nav``
-writes into its own region instead of being teleported there in the browser.
+can be filled later and still render where it was reserved.
 
 IDs are structural: a child's path is its parent's path plus its index among
-the parent's keyed children (``hs_main_0``, ``hs_main_2_0``, ``hs_nav_0``), so
+the parent's keyed children (``hs_main_0``, ``hs_main_2_0``), so
 reruns of the same script produce the same IDs without inspecting the stack.
 """
 
+import inspect
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional, Union
@@ -82,7 +82,6 @@ class TagContext:
 
 class RenderTree:
     def __init__(self) -> None:
-        self.nav = Slot(id="hs-nav", mode="append", path="hs_nav")
         self.main = Slot(id="hs-content", mode="append", path="hs_main")
         self.active_stack: List[Parent] = [self.main]
         # Counter rather than set so a cleared placeholder can give its keys back.
@@ -180,7 +179,7 @@ class RenderTree:
     # -- serialisation ---------------------------------------------------
 
     def render(self) -> str:
-        """The inner HTML of ``#hs-app``: the nav region then the main region."""
+        """The inner HTML of ``#hs-app``: the main region."""
         main = self._render_children(self.main.children)
         duplicates = self.duplicate_keys()
         if duplicates:
@@ -191,12 +190,7 @@ class RenderTree:
                     + ". Give each component a unique key=..."
                 )
             )
-        return (
-            '<nav class="container"><div id="hs-nav">'
-            + self._render_children(self.nav.children)
-            + "</div></nav>"
-            + f'<main class="container" id="hs-content">{main}</main>'
-        )
+        return f'<main class="container" id="hs-content">{main}</main>'
 
     def _render_children(self, nodes: List[Node]) -> str:
         return "".join(self._render_node(node) for node in nodes)
@@ -214,7 +208,7 @@ class RenderTree:
 
 
 class SlotHandle:
-    """What ``hs.placeholder()`` returns (and what ``hs.nav_bar`` is).
+    """What ``hs.placeholder()`` returns.
 
     Any ``hs`` method called on the handle renders into the slot. For a
     ``"replace"`` slot (a placeholder) each call, and each ``with`` block,
@@ -245,6 +239,11 @@ class SlotHandle:
         self._tree.pop(self._slot)
 
     def __getattr__(self, name: str):
+        if isinstance(inspect.getattr_static(type(self._facade), name, None), property):
+            # Properties such as ``nav_bar`` attach a node when read: read
+            # them inside the slot so ``with handle.nav_bar:`` lands here.
+            with self:
+                return getattr(self._facade, name)
         target = getattr(self._facade, name)
         if not callable(target):
             return target

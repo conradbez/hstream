@@ -266,6 +266,6 @@ def test_every_public_component_is_documented():
         for name in dir(type(hs))
         if not name.startswith("_") and name not in builder_api and is_builtin(name)
     }
-    assert {"markdown", "placeholder", "nav_bar", "set_primary_color"} <= public
+    assert {"markdown", "placeholder", "nav", "set_primary_color"} <= public
     missing = sorted(name for name in public if f"hs.{name}" not in docs)
     assert not missing, f"undocumented in components.md: {missing}"

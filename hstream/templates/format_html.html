@@ -20,17 +20,58 @@
       opacity: 1;
     }
 
-    /* Everything written to the nav region sits on one row. */
-    #hs-nav {
-      display: flex;
+    /* Everything inside hs.nav_bar sits on one row. */
+    nav.hs-nav-bar {
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
       gap: 1rem;
-      width: 100%;
     }
 
-    #hs-nav p {
+    /* The selected hs.nav item: a thin underline in the primary colour. */
+    nav a[aria-current="page"] {
+      text-decoration: underline;
+      text-decoration-color: var(--pico-primary);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 0.45em;
+    }
+
+    /* hs.multiselect: soft chips for the selection, a compact Apply button. */
+    /* Pico's summary is a flex row: the chips fill it, the arrow sits right. */
+    .hs-chips {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .hs-chip {
+      display: inline-block;
+      margin-right: 0.35rem;
+      padding: 0.05rem 0.6rem;
+      border-radius: 1rem;
+      background: var(--pico-primary-focus);
+      color: var(--pico-primary);
+      font-size: 0.875em;
+      line-height: 1.6;
+    }
+
+    .hs-placeholder {
+      color: var(--pico-muted-color);
+    }
+
+    .hs-multiselect-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .hs-multiselect-actions button {
+      width: auto;
+      margin: 0.25rem 0 0;
+      padding: 0.3rem 1rem;
+      font-size: 0.875em;
+    }
+
+    /* Markdown inside a nav (hs.nav_bar, hs.nav function items) sits inline. */
+    nav p {
       margin: 0;
     }
 
