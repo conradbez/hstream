@@ -3,15 +3,15 @@
 Output layout (everything is static, host it anywhere - GitHub Pages, S3, ...)::
 
     dist/
-      index.html           page shell: pico, htmx, hyperscript, pyodide
+      index.html           the server's page shell plus pyodide
       hstream_browser.js   boots Pyodide and stands in for the Django views
       hstream.zip          the hstream package (minus the Django server)
       app.py               the user's script
 """
 
 import functools
-import importlib
 import http.server
+import importlib
 import json
 import os
 import shutil
@@ -20,10 +20,12 @@ from pathlib import Path
 from typing import Iterable
 
 import hstream
+from hstream.template import render_page
 
 PYODIDE_INDEX_URL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/"
 HERE = Path(__file__).parent
 PACKAGE_DIR = Path(hstream.__file__).parent
+BOOT_STATUS_HTML = '<p id="hs-boot-status" aria-busy="true">Loading…</p>'
 # The server half of hstream is meaningless in the browser.
 EXCLUDE_DIRS = {"django_server", "__pycache__"}
 
@@ -69,12 +71,17 @@ def build(
         "pyodideIndexURL": pyodide_index_url,
         "requirements": list(requirements),
     }
-    # The template is full of CSS braces, so substitute markers rather than
-    # use str.format.
-    page = (HERE / "index.html").read_text()
-    page = page.replace("{title}", _escape(title or script.stem))
-    page = page.replace("{pyodide_index_url}", pyodide_index_url)
-    page = page.replace("{config_json}", json.dumps(config).replace("</", "<\\/"))
+    # Same shell as `hstream run` serves; #hs-app starts with a loading line
+    # that the first run replaces.
+    page = render_page(BOOT_STATUS_HTML, title=title or script.stem)
+    boot = (
+        f'<script src="{pyodide_index_url}pyodide.js"></script>\n'
+        "<script>window.HSTREAM_CONFIG = "
+        + json.dumps(config).replace("</", "<\\/")
+        + ";</script>\n"
+        '<script src="hstream_browser.js"></script>\n'
+    )
+    page = page.replace("</body>", boot + "</body>", 1)
 
     (out_dir / "index.html").write_text(page)
     shutil.copy2(HERE / "hstream_browser.js", out_dir / "hstream_browser.js")
@@ -91,7 +98,3 @@ def serve(directory: Path, port: int = 8000) -> None:
     with http.server.ThreadingHTTPServer((host, port), handler) as httpd:
         print(f"Serving {directory} at http://{host}:{port}/")
         httpd.serve_forever()
-
-
-def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

@@ -152,7 +152,7 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 - `hs.button` is one-shot: it reads `True` on the run its click triggered and
   resets its session value to `False`, which the session middleware saves.
 
-### 5. Script runner (`hstream/django_server/hs/views.py`)
+### 5. Script runner (`hstream/runner.py`)
 
 - `execute_user_script(path, session)` reads the script on every request (edits
   apply on the next interaction), `compile`s it with its real path and `exec`s
@@ -161,6 +161,8 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 - An exception stops the script: everything rendered before it stays, followed
   by an error card with the exception and the failing lines of the user's file.
   The response is still `200` so htmx swaps it in.
+- It imports nothing from Django, so the browser build runs scripts through
+  the same function.
 
 ### 6. Sessions and uploads
 
@@ -187,6 +189,19 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   double-submitted buttons), restores its focus and caret afterwards, and turns
   Enter in an input into a blur (which posts it) instead of a native form
   submit.
+
+### 8. Browser build (`hstream/browser/`)
+
+- `hstream build app.py` writes a static site: the same `format_html.html`
+  shell (with a loading line in `#hs-app`), `hstream_browser.js`, the script,
+  and a zip of the `hstream` package without `django_server` (plus vendored
+  `yattag`).
+- In the page, Pyodide loads the package. `hstream_browser.js` replaces htmx's
+  `ctx.fetch` for `/set_component_value`: it stores the value with the same
+  rules as the view (file, `hs_multiple` list, body, URL) in a dict session,
+  calls `runtime.run_script()` (`execute_user_script`), and answers with a
+  synthetic `Response` that htmx morphs into `#hs-app`. See
+  [`docs/features/browser.md`](./docs/features/browser.md).
 
 ---
 
@@ -234,9 +249,11 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 | `hstream/template.py` | Loads the page shell and error card templates. |
 | `hstream/templates/format_html.html` | Page shell: Pico, htmx 4, `#hs-indicator`, `#hs-app`, the in-flight/Enter script. |
 | `hstream/templates/error_html.html` | Error card. |
-| `hstream/django_server/hs/views.py` | `index`, `set_component_value`, `execute_user_script`. |
+| `hstream/runner.py` | `execute_user_script`: runs a script into a fresh `RenderTree`, error cards. No Django. |
+| `hstream/django_server/hs/views.py` | `index`, `set_component_value`. |
 | `hstream/django_server/hs/urls.py` | Routes for `/` and `/set_component_value`. |
 | `hstream/django_server/root/settings.py` | Embedded Django settings (signed-cookie sessions, no database, `DEBUG`/`SECRET_KEY` from env, CSRF middleware off, `ALLOWED_HOSTS = ["*"]`). |
 | `hstream/uploads.py` | Per-session upload folders under `./tmp/` and the check that `file_upload` only returns this session's files. |
-| `hstream/cli.py`, `hstream/run.py` | `hstream run`, `init`, `deploy`. |
+| `hstream/cli.py`, `hstream/run.py` | `hstream run`, `init`, `deploy`, `build`. |
+| `hstream/browser/` | `hstream build`: `build.py` (static site), `runtime.py` (Pyodide side), `hstream_browser.js`. |
 | `hstream/examples/example.py` | The app `hstream init` copies into the current directory. |

@@ -106,6 +106,17 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-CLI-03` | `hstream deploy` Dockerfile generation & overwrite guard | Unit (`click.testing.CliRunner`) | Generates valid `Dockerfile` in `tmp_path`; refuses to overwrite existing `Dockerfile` with non-zero/error message. |
 | `T-CLI-04` | `eject` command is removed | Unit (`CliRunner`) | `hstream eject` fails as unknown command (`exit_code != 0`). |
 
+### H. Browser build (`hstream build`, Pyodide)
+
+| ID | Test Case | Strategy | Specific Edge Cases / Assertions |
+| :--- | :--- | :--- | :--- |
+| `T-BROWSER-01` | Runtime renders and reads its dict session | Unit | Same `#hs-content` HTML as the server; stored values are read on rerun; buttons are one-shot. |
+| `T-BROWSER-02` | Reruns are identical; keys are structural | Unit | Two runs give identical HTML (no ghost elements); keys are `hs_main_0`, `hs_main_1`. |
+| `T-BROWSER-03` | Errors keep partial output, escaped | Unit | `hs-error` card with the exception and line number after the content rendered before the crash. |
+| `T-BROWSER-04` | Multiselect list and upload round-trip | Unit | A list value reaches `multiselect`; `save_upload("../../evil.txt")` lands in `tmp/<session folder>/evil.txt` and `file_upload` returns it. |
+| `T-BROWSER-05` | Static build output and Django-free runtime | Unit | `index.html` is the shared shell with `#hs-app` and Pyodide loaded first; the zip has `runner.py`, templates and vendored `yattag`, no `django_server`; `hstream.browser.runtime` imports with Django blocked. |
+| `T-BROWSER-06` | Built site runs in Chromium and morphs | Playwright | Pyodide boots, nav bar renders, typing/clicking/multiselect rerun in the page, the input node survives the morph, no request reaches the network for hstream routes, no JS errors. |
+
 ---
 
 ## Example `curl` Agent Interop Test (`T-HTTP-03`)
@@ -210,6 +221,12 @@ Where each test ID is implemented (all passing).
 | `T-CLI-02` | | | `test_script_path_with_spaces_and_custom_port` | |
 | `T-CLI-03` | `test_cli.py::test_deploy_writes_dockerfile`, `test_deploy_refuses_to_overwrite`, `test_deploy_quotes_paths_with_spaces` | | | |
 | `T-CLI-04` | `test_cli.py::test_eject_is_not_a_command` | | | |
+| `T-BROWSER-01` | `test_browser.py::test_run_script_renders_and_reads_session` | | | |
+| `T-BROWSER-02` | `test_browser.py::test_reruns_are_identical_and_keys_are_structural` | | | |
+| `T-BROWSER-03` | `test_browser.py::test_errors_keep_partial_output_and_are_escaped` | | | |
+| `T-BROWSER-04` | `test_browser.py::test_multiselect_list_and_upload_round_trip` | | | |
+| `T-BROWSER-05` | `test_browser.py::test_build_writes_static_site`, `test_runtime_imports_without_django` | | | |
+| `T-BROWSER-06` | | | | `test_browser_build.py::test_browser_build_runs_and_morphs` |
 
 Also covered beyond the matrix: `hstream init` copies the packaged example,
 every public `hs` method is documented in `docs/features/components.md`,

@@ -10,7 +10,7 @@
 // htmx:before:request listener replaces ctx.fetch for hstream's own routes with
 // a function that calls into Python and answers with a synthetic Response. The
 // response carries the new HTML plus HX-Retarget/HX-Reswap headers, so htmx
-// itself does the innerMorph into #hs-content - no patched or vendored htmx.
+// itself does the innerMorph into #hs-app - no patched or vendored htmx.
 (function () {
   "use strict";
 
@@ -67,6 +67,8 @@
     }
 
     runtime = pyodide.pyimport("hstream.browser.runtime");
+    // execute_user_script reads the script from disk, as on the server.
+    pyodide.FS.writeFile(runtime.APP_PATH, userCode);
     setStatus("");
   }
 
@@ -78,20 +80,24 @@
     });
   }
 
-  async function bodyToValue(body) {
-    if (!body || typeof body.get !== "function") return null;
-    var value = body.get("new_value");
+  // The value to store, chosen exactly as views.set_component_value does:
+  // an uploaded file, else every checked box of a multiselect (hs_multiple),
+  // else new_value from the body, else new_value from the URL.
+  // `undefined` means "store nothing" (an empty file input).
+  async function postedValue(url, body) {
+    var hasBody = body && typeof body.get === "function";
+    var value = hasBody ? body.get("new_value") : null;
     if (value instanceof File) {
-      if (!value.name) return null; // empty file input
+      if (!value.name) return undefined;
       var bytes = new Uint8Array(await value.arrayBuffer());
-      return runtime.save_upload(value.name, bytes);
+      var path = runtime.save_upload(value.name, bytes);
+      return path === undefined ? undefined : path;
     }
-    if (value !== null) return value === "null" ? null : value;
-    // Forms like multiselect post one field per option rather than new_value.
-    var fields = {};
-    var any = false;
-    body.forEach(function (v, k) { fields[k] = v; any = true; });
-    return any ? pyodide.toPy(fields) : null;
+    if (hasBody && body.has("hs_multiple")) {
+      return pyodide.toPy(body.getAll("new_value"));
+    }
+    if (value !== null) return value;
+    return url.searchParams.get("new_value");
   }
 
   async function handle(action, request) {
@@ -99,18 +105,16 @@
     var url = new URL(action, location.href);
     if (/set_component_value/.test(url.pathname)) {
       var key = url.searchParams.get("component_id");
-      var value = url.searchParams.has("new_value")
-        ? url.searchParams.get("new_value")
-        : await bodyToValue(request.body);
-      runtime.set_component_value(key, value);
+      var value = await postedValue(url, request.body);
+      if (key && value !== undefined) runtime.set_component_value(key, value);
     }
     await nextFrame();
-    var html = runtime.run_script(userCode);
+    var html = runtime.run_script();
     return new Response(html, {
       status: 200,
       headers: {
         "Content-Type": "text/html",
-        "HX-Retarget": "#hs-content",
+        "HX-Retarget": "#hs-app",
         "HX-Reswap": "innerMorph",
       },
     });
@@ -123,8 +127,8 @@
       return handle(action, request).catch(function (err) {
         console.error(err);
         return new Response(
-          '<article class="pico-background-red-100">' + String(err) + "</article>",
-          { status: 200, headers: { "HX-Retarget": "#hs-content", "HX-Reswap": "innerMorph" } }
+          '<article class="hs-error">' + String(err).replace(/</g, "&lt;") + "</article>",
+          { status: 200, headers: { "HX-Retarget": "#hs-app", "HX-Reswap": "innerMorph" } }
         );
       });
     };
@@ -134,7 +138,7 @@
   window.hstream = {
     get pyodide() { return pyodide; },
     rerun: function () {
-      return htmx.ajax("GET", "run_hs", { target: "#hs-content", swap: "innerMorph" });
+      return htmx.ajax("GET", "run_hs", { target: "#hs-app", swap: "innerMorph" });
     },
   };
 
