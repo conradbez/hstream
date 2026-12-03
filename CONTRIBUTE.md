@@ -47,23 +47,15 @@ The default is to bump the patch version (0.1.X), but you can control the versio
 - **Minor bump**: `git commit -m "feat: new feature"`
 - **Major bump**: `git commit -m "feat!: breaking change"`
 
-### Old Manual Process (Deprecated)
+## Tests
 
-<details>
-<summary>Click to see the old manual deployment process (no longer used)</summary>
+```bash
+uv run playwright install chromium   # once, for the browser tests
+uv run pytest -m "not e2e"           # unit + in-process HTTP, ~2s
+uv run pytest                        # everything, ~35s
+```
 
-1. increment version in `setup.py`
-2. `rm -rf build/ hstream.egg-info/ dist/`
-3. `pip install twine build`
-4. `python -m build`
-5. `twine upload dist/*`
-
-</details>
-
-## Kill orphaned uvicorn processes
-
-`kill -9 $(lsof -t -i:8000)` (or whatever port they we're using)
-
+See [test-overview.md](./test-overview.md) for the layers.
 
 # Precommit
 

@@ -31,7 +31,7 @@ else:
     hs.markdown(
         f"""
     #Make htmx website creation easy
-    Simply write `hs.markdown(2+2)` to get {2+2}
+    Simply write `hs.markdown(2+2)` to get {2 + 2}
     """
     )
 

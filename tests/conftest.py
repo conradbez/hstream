@@ -1,84 +1,113 @@
+"""Shared fixtures.
+
+Tests are layered (see test-overview.md) and marked by directory:
+
+* ``tests/unit``        -> ``unit``  (pure Python)
+* ``tests/http_client`` -> ``http``  (in-process Django test Client)
+* ``tests/live``        -> ``live`` + ``e2e`` (real ``hstream run`` process)
+* ``tests/e2e``         -> ``e2e``   (Playwright against a real server)
+
+``pytest -m "not e2e"`` runs the fast layers without starting any server.
+"""
+
 import os
-import threading
-from time import sleep
+import signal
 import subprocess
-import tempfile
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+TESTS_DIR = Path(__file__).parent
+SCRIPT_FILE = TESTS_DIR / "file_to_run.py"
+LIVE_PORT = 9000
+
+_MARKERS_BY_DIR = {
+    "unit": ("unit",),
+    "http_client": ("http",),
+    "live": ("live", "e2e"),
+    "e2e": ("e2e",),
+}
 
 
-def write_py_script(contents):
-    open("./tests/file_to_run.py", "w").write(contents)
+_LAYER_ORDER = list(_MARKERS_BY_DIR)
 
 
-def kill_server():
-    try:
-        os.system("kill -9 $(lsof -t -i:9000)")
-    except Exception as e:
-        print("tried to but could not kill server process")
-        print(e)
+def _layer(item) -> str:
+    return Path(item.fspath).relative_to(TESTS_DIR).parts[0]
 
 
-server_process = None
-server_log_file = None
-
-
-def run_command():
-    kill_server()
-    open("./tests/file_to_run.py", "w").write(" ")
-    global server_process, server_log_file
-    os.environ["PORT"] = "9000"
-
-    # Create a temporary file to capture server output
-    server_log_file = tempfile.NamedTemporaryFile(mode="w+", delete=False)
-
-    server_process = subprocess.Popen(
-        [
-            "python",
-            "-m",
-            "hstream",
-            "run",
-            "./tests/file_to_run.py",
-        ],
-        stdout=server_log_file,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,  # Line buffered
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        for marker in _MARKERS_BY_DIR.get(_layer(item), ()):
+            item.add_marker(marker)
+    # Fast layers first, so a broken build fails in seconds.
+    items.sort(
+        key=lambda item: (
+            _LAYER_ORDER.index(_layer(item))
+            if _layer(item) in _LAYER_ORDER
+            else len(_LAYER_ORDER)
+        )
     )
-    sleep(5)  # Increased wait time
 
 
-def get_server_logs():
-    """Read and return server logs from the temporary file."""
-    global server_log_file
-    if server_log_file:
-        # Force flush of subprocess output
-        server_log_file.flush()
-        # Also sync the filesystem
-        os.fsync(server_log_file.fileno())
-        with open(server_log_file.name, "r") as f:
-            return f.read()
-    return ""
+def write_py_script(contents: str) -> None:
+    """Replace the script the live server runs. It is read on every request,
+    so the next request sees the new contents without a restart."""
+    SCRIPT_FILE.write_text(contents)
 
 
-def pytest_sessionstart(session):
-    print("All tests are about to start. Starting server")
-    # Clean up test log file
+def wait_for_http(url: str, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=2):
+                return
+        except Exception:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
+
+
+def start_server(script: Path, port: int, cwd: Path = None) -> subprocess.Popen:
+    """``python -m hstream run <script>`` with ``PORT=<port>``, ready to serve."""
+    process = subprocess.Popen(
+        [sys.executable, "-m", "hstream", "run", str(script)],
+        env={**os.environ, "PORT": str(port)},
+        cwd=cwd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        # runserver's autoreloader forks a child; a new session lets us stop both.
+        start_new_session=True,
+    )
     try:
-        os.remove("test_strategy_logs.txt")
-    except FileNotFoundError:
-        pass
-    thread = threading.Thread(target=run_command)
-    thread.start()
-    # Give the thread time to start the server
-    sleep(5)
+        wait_for_http(f"http://127.0.0.1:{port}/")
+    except Exception:
+        stop_server(process)
+        raise
+    return process
 
 
-def pytest_sessionfinish(session, exitstatus):
-    global server_process, server_log_file
-    print("All tests are finished. Stopping server")
-    if server_process is not None:
-        server_process.terminate()
-    if server_log_file:
-        server_log_file.close()
-        os.unlink(server_log_file.name)
-    kill_server()
-    os.remove("./tests/file_to_run.py")
+def stop_server(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+
+
+@pytest.fixture(scope="session")
+def live_server():
+    """Base URL of a real ``hstream run`` serving ``tests/file_to_run.py``."""
+    write_py_script("")
+    process = start_server(SCRIPT_FILE, LIVE_PORT)
+    try:
+        yield f"http://127.0.0.1:{LIVE_PORT}"
+    finally:
+        stop_server(process)
+        SCRIPT_FILE.unlink(missing_ok=True)

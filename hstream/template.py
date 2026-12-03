@@ -1,15 +1,20 @@
-import os
+from pathlib import Path
 
-dir_path = os.path.dirname(os.path.realpath(__file__))
+from yattag.simpledoc import html_escape
 
+TEMPLATES_DIR = Path(__file__).parent / "templates"
 
-def format_html():
-    format_html = os.path.join(dir_path, "templates", "format_html.html")
-    with open(format_html, "r") as file:
-        format_html = file.read()
-    return format_html
+_page_html = (TEMPLATES_DIR / "format_html.html").read_text()
+_error_html = (TEMPLATES_DIR / "error_html.html").read_text()
 
 
-error_html = os.path.join(dir_path, "templates", "error_html.html")
-with open(error_html, "r") as file:
-    error_html = file.read()
+def render_page(app_html: str, title: str = "HStream") -> str:
+    """The full document served on ``GET /``, with ``#hs-app`` pre-rendered."""
+    return _page_html.replace("{{ title }}", html_escape(title)).replace(
+        "{{ app_html }}", app_html
+    )
+
+
+def error_card(inner_html: str) -> str:
+    """Wrap already-escaped HTML in the error card."""
+    return _error_html.replace("{error}", inner_html)

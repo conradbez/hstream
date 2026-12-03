@@ -1,7 +1,7 @@
 [project]
 name = "hstream"
 dynamic = ["version"]
-description = ""
+description = "Turn Python scripts into interactive web apps: plain HTML over HTTP with Django and htmx."
 authors = [{ name = "Conrad", email = "conradbez1@gmail.com" }]
 readme = "README.md"
 requires-python = ">=3.10"
@@ -9,9 +9,13 @@ dependencies = [
     "click>=8.1.7",
     "yattag>=1.15.2",
     "markdown>=3.6",
-    "beautifulsoup4>=4.12",
     "django>=5.0.6",
 ]
+
+[project.urls]
+Homepage = "https://github.com/conradbez/hstream"
+Repository = "https://github.com/conradbez/hstream"
+Issues = "https://github.com/conradbez/hstream/issues"
 
 [project.scripts]
 hstream = "hstream.cli:cli"
@@ -22,20 +26,32 @@ source = "vcs"
 [tool.hatch.build.hooks.vcs]
 version-file = "hstream/_version.py"
 
-[tool.uv]
-dev-dependencies = [
-    "black>=24.4.2",
-    "ipykernel>=6.29.4",
+[dependency-groups]
+dev = [
     "pandas>=2.2.2",
-    "ipdb>=0.13.13",
-    "isort>=5.13.2",
     "pre-commit>=3.7.1",
-    "ruff>=0.4.4",
+    "ruff>=0.17.6",
     "pytest>=8.2.0",
-    "python-dotenv>=1.0.1",
     "playwright>=1.43.0",
     "pytest-rerunfailures>=14.0",
     "matplotlib>=3.8",
+]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# Explicit, so ruff upgrades don't change what CI checks.
+select = ["E4", "E7", "E9", "F", "B", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Markers are applied by directory in tests/conftest.py.
+markers = [
+    "unit: pure Python, no Django or server (milliseconds)",
+    "http: in-process Django test Client, no server or browser",
+    "live: real `hstream run` process over plain HTTP",
+    "e2e: needs a running server (live HTTP and Playwright browser tests)",
 ]
 
 [build-system]
