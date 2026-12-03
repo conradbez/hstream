@@ -378,6 +378,7 @@ wheels = [
 
 [[package]]
 name = "hstream"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

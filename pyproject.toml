@@ -1,6 +1,6 @@
 [project]
 name = "hstream"
-dynamic = ["version"]
+version = "0.6.0"
 description = "Turn Python scripts into interactive web apps: plain HTML over HTTP with Django and htmx."
 authors = [{ name = "Conrad", email = "conradbez1@gmail.com" }]
 readme = "README.md"
@@ -19,12 +19,6 @@ Issues = "https://github.com/conradbez/hstream/issues"
 
 [project.scripts]
 hstream = "hstream.cli:cli"
-
-[tool.hatch.version]
-source = "vcs"
-
-[tool.hatch.build.hooks.vcs]
-version-file = "hstream/_version.py"
 
 [dependency-groups]
 dev = [
@@ -55,5 +49,5 @@ markers = [
 ]
 
 [build-system]
-requires = ["hatchling", "hatch-vcs"]
+requires = ["hatchling"]
 build-backend = "hatchling.build"

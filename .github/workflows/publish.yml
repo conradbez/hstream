@@ -1,0 +1,26 @@
+# Build hstream and publish it to PyPI.
+# Runs on every push to main; a version already on PyPI is skipped
+# (--check-url), so only a version bump in pyproject.toml publishes.
+name: Publish to PyPI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      # Fast layers only (unit + in-process HTTP, ~2s): never publish a build
+      # that fails them. The full suite runs in python-app.yml.
+      - name: Fast tests
+        run: uv run pytest -m "not e2e"
+      - name: Build
+        run: uv build -o dist
+      - name: Publish
+        run: uv publish --check-url https://pypi.org/simple/ dist/*
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
