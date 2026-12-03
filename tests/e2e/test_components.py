@@ -133,7 +133,7 @@ def test_nav_renders_items(render):
     expect(items).to_have_count(2)
     expect(items.nth(0)).to_have_text("Home")
     expect(items.nth(1)).to_have_text("About")
-    hx_post = page.locator("#hs-content nav li").nth(1).get_attribute("hx-post")
+    hx_post = page.locator("#hs-content nav li a").nth(1).get_attribute("hx-post")
     assert "new_value=About" in hx_post, hx_post
 
 

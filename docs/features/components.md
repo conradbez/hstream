@@ -35,7 +35,7 @@ Every component gets a key, used for its session value and its HTML ids
 | `hs.text_input(label, default_value="", placeholder=None)` | `str` (posted on change / Enter). Clearing the box returns `""`. |
 | `hs.number_input(label, default_value=0)` | `int` or `float`; `default_value` when the box is empty. |
 | `hs.slider(label, minValue, maxValue, default_value=None)` | `int`/`float`; starts at `minValue` when no default is given. |
-| `hs.select_box(options, default_value=None)` | The selected option (the original object, not its string). |
+| `hs.select_box(options, default_value=None, title=None)` | The selected option (the original object, not its string). |
 | `hs.multiselect(options, default_value=None)` | `list` of checked options; `[]` when none are checked. Selected options show as chips; the "Apply" button submits. |
 | `hs.checkbox(label, default_value=False)` | `bool`. |
 | `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container. |

@@ -186,7 +186,7 @@ def test_nav_renders_inline_where_called(run):  # T-NAV-01 (unit side)
 def test_nav_returns_and_marks_the_selected_item(run):
     r = run(lambda: hs.nav(["Home", "About"], key="nav"), session={"nav": "About"})
     assert r.value == "About"
-    assert re.search(r'new_value=About"><a aria-current="page"', r.html)
+    assert re.search(r'new_value=About" aria-current="page">About</a>', r.html)
 
 
 def test_out_of_order_header_via_placeholder(run):  # T-NAV-04

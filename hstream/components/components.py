@@ -310,16 +310,17 @@ class Components(ComponentsGeneric):
             str: Text inputted by user.
         """
         value = "" if kwargs["value"] is None else str(kwargs["value"])
+        # The input sits inside its label (Pico's pattern), which links them.
         with self.tag("label"):
             self.text(label)
-        self.stag(
-            "input",
-            ("name", "new_value"),
-            ("hx-post", _post_url(key)),
-            ("type", "text"),
-            ("value", value),
-            ("placeholder", placeholder or None),
-        )
+            self.stag(
+                "input",
+                ("name", "new_value"),
+                ("hx-post", _post_url(key)),
+                ("type", "text"),
+                ("value", value),
+                ("placeholder", placeholder or None),
+            )
         return lambda x: "" if x is None else str(x)
 
     @component_wrapper
@@ -339,18 +340,23 @@ class Components(ComponentsGeneric):
         value = _to_number(kwargs["value"], default_value)
         with self.tag("label"):
             self.text(label)
-        self.stag(
-            "input",
-            ("name", "new_value"),
-            ("hx-post", _post_url(key)),
-            ("type", "number"),
-            ("value", "" if value is None else str(value)),
-        )
+            self.stag(
+                "input",
+                ("name", "new_value"),
+                ("hx-post", _post_url(key)),
+                ("type", "number"),
+                ("value", "" if value is None else str(value)),
+            )
         return lambda x: _to_number(x, default_value)
 
     @component_wrapper
     def select_box(
-        self, label: List[str], default_value: str = None, key: str = None, **kwargs
+        self,
+        label: List[str],
+        default_value: str = None,
+        key: str = None,
+        title: str = None,
+        **kwargs,
     ):
         """Dropdown component for user to select from a list of options.
 
@@ -358,24 +364,34 @@ class Components(ComponentsGeneric):
             label (List[str]): Options to display to user.
             default_value (str, optional): Value to select when component loads the first time. Defaults to None.
             key (str, optional): Unique key for the component. Defaults to None.
+            title (str, optional): Text of the ``<label>`` around the dropdown. Defaults to None (no label).
 
         Returns:
             The selected option (``default_value`` before the user picks one).
         """
         current = kwargs["value"]
-        with self.tag(
-            "select",
-            ("name", "new_value"),
-            ("hx-post", _post_url(key)),
-        ):
-            for option in label:
-                selected = current is not None and str(current) == str(option)
-                with self.tag(
-                    "option",
-                    ("value", str(option)),
-                    ("selected", "" if selected else None),
-                ):
-                    self.text(str(option))
+
+        def render_select():
+            with self.tag(
+                "select",
+                ("name", "new_value"),
+                ("hx-post", _post_url(key)),
+            ):
+                for option in label:
+                    selected = current is not None and str(current) == str(option)
+                    with self.tag(
+                        "option",
+                        ("value", str(option)),
+                        ("selected", "" if selected else None),
+                    ):
+                        self.text(str(option))
+
+        if title is None:
+            render_select()
+        else:
+            with self.tag("label"):
+                self.text(title)
+                render_select()
 
         def to_option(x):
             return next((o for o in label if str(o) == str(x)), x)
@@ -488,9 +504,14 @@ class Components(ComponentsGeneric):
                         item()
                     elif isinstance(item, str):
                         current = kwargs["value"] == item
-                        with self.tag("li", ("hx-post", _post_url(key, item))):
+                        with self.tag("li"):
+                            # href makes the link focusable and Enter-activated;
+                            # htmx handles the click instead of following it.
                             with self.tag(
-                                "a", ("aria-current", "page" if current else None)
+                                "a",
+                                ("href", "#"),
+                                ("hx-post", _post_url(key, item)),
+                                ("aria-current", "page" if current else None),
                             ):
                                 self.text(item)
 

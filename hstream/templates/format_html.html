@@ -20,6 +20,11 @@
       opacity: 1;
     }
 
+    /* Pico pads only `body > main`; ours sits inside #hs-app, so pad it here. */
+    #hs-app > main {
+      padding-block: var(--pico-block-spacing-vertical);
+    }
+
     /* Everything inside hs.nav_bar sits on one row. */
     nav.hs-nav-bar {
       flex-wrap: wrap;
@@ -73,10 +78,6 @@
     /* Markdown inside a nav (hs.nav_bar, hs.nav function items) sits inline. */
     nav p {
       margin: 0;
-    }
-
-    li[hx-post] {
-      cursor: pointer;
     }
 
     .hs-error {

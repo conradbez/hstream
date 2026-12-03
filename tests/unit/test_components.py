@@ -269,3 +269,20 @@ def test_every_public_component_is_documented():
     assert {"markdown", "placeholder", "nav", "set_primary_color"} <= public
     missing = sorted(name for name in public if f"hs.{name}" not in docs)
     assert not missing, f"undocumented in components.md: {missing}"
+
+
+def test_inputs_sit_inside_their_labels(run):
+    """Pico's pattern: the label wraps its control, so they are linked."""
+    r = run(lambda: hs.text_input("Name", key="t"))
+    assert re.search(r"<label>Name<input [^>]*type=\"text\"[^>]*></label>", r.html)
+    r = run(lambda: hs.number_input("Age", key="n"))
+    assert re.search(r"<label>Age<input [^>]*type=\"number\"[^>]*></label>", r.html)
+    r = run(lambda: hs.select_box(["a"], key="s", title="Pick"))
+    assert re.search(r"<label>Pick<select .*</select></label>", r.html)
+    r = run(lambda: hs.select_box(["a"], key="s"))
+    assert "<label>" not in r.html
+
+
+def test_nav_items_are_focusable_links(run):
+    r = run(lambda: hs.nav(["Home"], key="nav"))
+    assert re.search(r'<li><a href="#" hx-post="[^"]*new_value=Home"', r.html)
