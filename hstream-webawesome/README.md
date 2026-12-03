@@ -45,6 +45,7 @@ in a `wa-button-group` or take `slot="footer"`.
 | `wa.tag_input(label, default_value=None)` | `list` of tags |
 | `wa.button(label)` | `True` on the run its click triggers, else `False` |
 | `wa.menu(label, items)` | the picked item on the run the pick triggers, else `None` |
+| `wa.stepper(steps, default_value=None, clickable=, linear=)` | the active step; steps before it are marked completed. Move it with `wa.raw.button("Next", data_stepper="next container_for_<key>")` (`previous`, `goto <id> <step>`) |
 
 `options`/`items` are a list of values, `(value, label)` pairs, or a
 `{value: label}` dict. Pass `key="..."` to pin a control's session key, as
@@ -84,6 +85,9 @@ Also on `wa`:
   state, e.g. a button the browser handles alone:
   `wa.raw.button("Open", data_dialog="open settings")` next to
   `with wa.dialog(id="settings", label="Settings"): ...`.
+- Layout components that keep their state in the browser, such as
+  `with wa.split_panel(position=30):` (children with `slot="start"` /
+  `slot="end"`): a dragged divider stays where the user left it.
 - `wa.element(tag, content=None, **attrs)`: a tag this package doesn't
   know (a newer Web Awesome release, Pro components).
 - `wa.theme("awesome")`: another free theme (`default`, `awesome`,

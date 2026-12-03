@@ -44,3 +44,47 @@ with wa.dialog(id="settings", label="Settings"):
     nickname = wa.input("Nickname", key="nickname")
     hs.markdown(f"nickname={nickname}")
     wa.raw.button("Close", slot="footer", data_dialog="close")
+
+# A stepper: Back/Continue are Web Awesome's own data-stepper buttons, so the
+# browser moves the step and posts it; the script renders that step's content.
+hs.markdown("## Checkout")
+STEPS = {"cart": "Cart", "shipping": "Shipping", "payment": "Payment"}
+step = wa.stepper(STEPS, key="checkout", clickable=True, label="Checkout")
+stepper_id = "container_for_checkout"
+
+with wa.card():
+    if step == "cart":
+        quantity = wa.number_input("Quantity", 1, key="quantity", min=1)
+        wa.callout(f"{quantity} × HStream sticker", variant="neutral")
+    elif step == "shipping":
+        address = wa.input("Address", key="address", placeholder="1 Main St")
+    else:
+        method = wa.radio_group("Pay with", ["Card", "PayPal"], "Card", key="pay")
+        wa.callout(f"Paying by {method}. That's it!", variant="success")
+
+    # The buttons are buttons the browser handles alone (no session state).
+    with hs.html("div", style="display: flex; gap: 0.5rem; margin-top: 1rem"):
+        if step != "cart":
+            wa.raw.button("Back", data_stepper=f"previous {stepper_id}")
+        if step != "payment":
+            needs_address = step == "shipping" and not hs.component_value(key="address")
+            wa.raw.button(
+                "Continue",
+                variant="brand",
+                data_stepper=f"next {stepper_id}",
+                disabled=needs_address,
+            )
+
+# A split panel: drag the divider; its position stays put across reruns
+# (the browser owns it), while the script fills both sides.
+hs.markdown("## Split panel")
+PLANETS = {
+    "Mercury": "0.39 AU, 88 days",
+    "Earth": "1 AU, 365 days",
+    "Mars": "1.52 AU, 687 days",
+}
+with wa.split_panel(position=30, snap="30% 50%", style="height: 12rem"):
+    with hs.html("div", slot="start", style="padding: 1rem; overflow: auto"):
+        planet = wa.radio_group("Planet", list(PLANETS), "Earth", key="planet")
+    with hs.html("div", slot="end", style="padding: 1rem; overflow: auto"):
+        hs.markdown(f"### {planet}\nDistance from the Sun and year: {PLANETS[planet]}.")

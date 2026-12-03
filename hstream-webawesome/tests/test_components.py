@@ -212,3 +212,22 @@ def test_works_on_placeholder(run):
     r = run(script)
     assert ">one<" not in r.html and ">two<" not in r.html
     assert r.html.index("<wa-switch") < r.html.index("below")
+
+
+def test_stepper_returns_active_step_and_marks_earlier_completed(run):
+    steps = {"cart": "Cart", "ship": "Shipping", "pay": "Payment"}
+    r = run(lambda: hs.wa.stepper(steps, key="c"))
+    assert r.value == "cart" and 'active="cart"' in r.html
+    assert 'hx-trigger="wa-step-change"' in r.html and "completed" not in r.html
+    r = run(lambda: hs.wa.stepper(steps, key="c"), {"c": "pay"})
+    assert r.value == "pay"
+    assert '<wa-step name="cart" completed=""' in r.html
+    assert '<wa-step name="ship" completed=""' in r.html
+    assert '<wa-step name="pay" id=' in r.html
+    r = run(lambda: hs.wa.stepper(steps, key="c"), {"c": "bogus"})
+    assert r.value == "cart"  # unknown step names fall back
+
+
+def test_stepper_keeps_original_values(run):
+    r = run(lambda: hs.wa.stepper([1, 2, 3], key="n"), {"n": "2"})
+    assert r.value == 2

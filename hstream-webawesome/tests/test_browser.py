@@ -86,11 +86,11 @@ def test_controls_round_trip_and_keep_client_state(page):
     box.fill("Bob")
     box.press("Tab")
     settle(page)
-    assert page.locator("wa-callout").inner_text() == "Hello, Bob!"
+    assert page.locator("wa-callout").first.inner_text() == "Hello, Bob!"
 
     page.locator("wa-switch").click()
     settle(page)
-    assert page.locator("wa-callout").inner_text() == "HELLO, BOB!"
+    assert page.locator("wa-callout").first.inner_text() == "HELLO, BOB!"
 
     page.locator("wa-checkbox").click()
     settle(page)
@@ -158,4 +158,38 @@ def test_dialog_stays_open_while_its_form_posts(page):
     assert "nickname=Zed" in page.locator("wa-dialog").inner_text()
     page.locator("wa-dialog wa-button", has_text="Close").click()
     page.wait_for_function("!document.querySelector('wa-dialog').open")
+    assert page.errors == []
+
+
+def test_stepper_moves_with_data_stepper_buttons(page):
+    page.wait_for_function("!!customElements.get('wa-stepper')")
+    stepper = page.locator("wa-stepper")
+    card_button = page.locator("wa-card wa-button")
+    card_button.filter(has_text="Continue").click()
+    settle(page)
+    assert stepper.evaluate("e => e.active") == "shipping"
+    assert page.locator("wa-step[name=cart]").evaluate("e => e.completed")
+    # the script disables Continue until there's an address
+    assert card_button.filter(has_text="Continue").evaluate("e => e.disabled")
+    address = page.locator("wa-input[label=Address] input")
+    address.fill("1 Main St")
+    address.press("Tab")
+    settle(page)
+    card_button.filter(has_text="Continue").click()
+    settle(page)
+    assert stepper.evaluate("e => e.active") == "payment"
+    assert "Paying by Card" in page.locator("wa-callout").last.inner_text()
+    page.locator("wa-step[name=cart]").click()  # clickable=True
+    settle(page)
+    assert stepper.evaluate("e => e.active") == "cart"
+    assert page.errors == []
+
+
+def test_split_panel_keeps_dragged_position_across_reruns(page):
+    panel = page.locator("wa-split-panel")
+    panel.evaluate("e => { e.position = 55; }")
+    page.locator("wa-split-panel wa-radio[value=Mars]").click()
+    settle(page)
+    assert "Mars" in page.locator("wa-split-panel h3").inner_text()
+    assert round(panel.evaluate("e => e.position")) == 55
     assert page.errors == []

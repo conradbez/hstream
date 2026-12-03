@@ -167,5 +167,83 @@ class WebAwesome(GeneratedWebAwesome):
                 _tree().text(str(text))
         return lambda v: None if v in (None, "") else by_text.get(str(v), v)
 
+    @component_wrapper(tag="wa-stepper")
+    def stepper(
+        self,
+        steps: Iterable[Any],
+        default_value: Any = None,
+        *,
+        key: Optional[str] = None,
+        clickable: Optional[bool] = None,
+        linear: Optional[bool] = None,
+        orientation: Optional[str] = None,
+        label: Optional[str] = None,
+        mark_completed: bool = True,
+        **attrs: Any,
+    ) -> Any:
+        """Steps through a process; returns the active step.
+
+        ``<wa-stepper>``: https://webawesome.com/docs/components/stepper
+
+        ``steps`` is a list of values, ``(value, label)`` pairs or a
+        ``{value: label}`` dict. The active step starts as ``default_value``
+        (else the first) and changes when the user clicks a step
+        (``clickable=True``) or presses a button the browser handles alone,
+        ``wa.raw.button("Continue", data_stepper=f"next container_for_{key}")``
+        (``previous``, ``goto <id> <step>`` work the same). Steps before the
+        active one are marked completed unless ``mark_completed=False``::
+
+            step = wa.stepper(["Cart", "Shipping", "Payment"], key="checkout")
+            if step == "Cart":
+                ...
+
+        Each step is a ``<wa-step>``; for icons or descriptions build one with
+        ``wa.raw.stepper`` / ``wa.step`` instead (no session state).
+        """
+        self._ensure_assets()
+        stored = attrs.pop("value", None)
+        pairs = _options(steps)
+        by_name = {str(v): v for v, _ in pairs}
+        fallback = (
+            default_value
+            if default_value is not None
+            else (pairs[0][0] if pairs else None)
+        )
+
+        def parse(value):
+            return (
+                by_name.get(str(value), fallback)
+                if value not in (None, "")
+                else fallback
+            )
+
+        active = parse(stored)
+        _tree().attr(
+            ("hx-post", post_url(key)),
+            ("hx-trigger", "wa-step-change"),
+            ("hx-vals", "js:{new_value: ctx.sourceEvent.detail.name}"),
+            *self._attrs(
+                {
+                    "active": None if active is None else str(active),
+                    "clickable": clickable,
+                    "linear": linear,
+                    "orientation": orientation,
+                    "label": label,
+                },
+                attrs,
+            ),
+        )
+        names = [str(v) for v, _ in pairs]
+        position = names.index(str(active)) if str(active) in names else 0
+        for i, (value, text) in enumerate(pairs):
+            done = mark_completed and i < position
+            with _wa_tag(
+                "wa-step",
+                ("name", str(value)),
+                *([("completed", "")] if done else []),
+            ):
+                _tree().text(str(text))
+        return parse
+
 
 wa = register_namespace("wa", WebAwesome())
