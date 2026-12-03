@@ -134,12 +134,24 @@
     };
   });
 
-  // Exposed for debugging and for tests: hstream.rerun(), hstream.pyodide.
+  // Fetch the script again and rerun it in the running interpreter: keeps
+  // Pyodide, installed packages and component values (used by live reload).
+  async function reloadScript() {
+    await ready;
+    userCode = await fetchText(cfg.appURL || "app.py");
+    await pyodide.loadPackagesFromImports(userCode);
+    pyodide.FS.writeFile(runtime.APP_PATH, userCode);
+    return window.hstream.rerun();
+  }
+
+  // Exposed for debugging, tests and live reload: hstream.rerun(),
+  // hstream.reloadScript(), hstream.pyodide.
   window.hstream = {
     get pyodide() { return pyodide; },
     rerun: function () {
       return htmx.ajax("GET", "run_hs", { target: "#hs-app", swap: "innerMorph" });
     },
+    reloadScript: reloadScript,
   };
 
   ready = boot();

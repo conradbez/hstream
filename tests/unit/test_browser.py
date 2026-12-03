@@ -115,3 +115,87 @@ def test_build_writes_static_site(tmp_path):
     assert "hstream/templates/format_html.html" in names
     assert "yattag/__init__.py" in names  # vendored: no wheel on PyPI
     assert not any("django_server" in n for n in names)
+
+
+def test_build_single_file_is_self_contained(tmp_path):
+    import base64
+    import io
+    import re
+
+    from hstream.browser.build import build_single_file
+
+    script = tmp_path / "my_app.py"
+    script.write_text(SCRIPT)
+    page = build_single_file(script, requirements=["humanize"])
+
+    assert "<title>my_app</title>" in page and "hs-boot-status" in page
+    assert '"requirements": ["humanize"]' in page
+    # The loader is inlined, not fetched from a file next to the page.
+    assert 'src="hstream_browser.js"' not in page and "loadPyodide(" in page
+    assert page.index("pyodide.js") < page.index("loadPyodide(")
+
+    def embedded(key):
+        url = re.search(rf'"{key}": "data:[^;]+;base64,([^"]+)"', page).group(1)
+        return base64.b64decode(url)
+
+    assert embedded("appURL").decode() == SCRIPT
+    names = zipfile.ZipFile(io.BytesIO(embedded("packageURL"))).namelist()
+    assert "hstream/browser/runtime.py" in names and "yattag/__init__.py" in names
+    assert not any("django_server" in n for n in names)
+
+
+def test_requirements_txt_is_read_for_micropip(tmp_path):
+    from hstream.browser.build import collect_requirements
+
+    script = tmp_path / "app.py"
+    script.write_text(SCRIPT)
+    (tmp_path / "requirements.txt").write_text(
+        "# deps\nhstream>=0.7\nhumanize>=4.0  # nice numbers\nDjango==5.0\n"
+        "-e ./local\n--index-url https://example.invalid\npandas\nyattag\n"
+    )
+
+    # Picked up automatically from next to the script; hstream's deps skipped.
+    packages, files = collect_requirements(script)
+    assert packages == ["humanize>=4.0", "pandas"]
+    assert files == [str(tmp_path / "requirements.txt")]
+
+    # An explicit -r file replaces the sibling one; names and files mix.
+    other = tmp_path / "browser.txt"
+    other.write_text("regex\n")
+    packages, files = collect_requirements(script, ["attrs", str(other), "attrs"])
+    assert packages == ["attrs", "regex"] and files == [str(other)]
+
+    assert collect_requirements(tmp_path / "missing_dir" / "app.py") == ([], [])
+
+
+def test_serve_live_reloads_the_script(tmp_path):
+    import http.server
+    import os
+    import threading
+    import urllib.request
+
+    from hstream.browser.build import VERSION_PATH, make_handler
+
+    script = tmp_path / "app.py"
+    script.write_text(SCRIPT)
+    out = build(script, tmp_path / "dist")
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(out, script))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    def get(path):
+        return urllib.request.urlopen(base + path).read().decode()
+
+    try:
+        assert VERSION_PATH in get("/") and "reloadScript" in get("/")
+        assert VERSION_PATH not in (out / "index.html").read_text()  # dist stays clean
+        before = get(VERSION_PATH)
+
+        script.write_text("EDITED = True\n")
+        os.utime(script, ns=(1, int(before) + 1_000_000_000))
+        assert get("/app.py") == "EDITED = True\n"  # the source, not the copy
+        assert get(VERSION_PATH) != before
+        assert get("/hstream_browser.js")  # other files still served from dist
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

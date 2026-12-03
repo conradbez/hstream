@@ -39,14 +39,22 @@ where [Pyodide](https://pyodide.org) runs your Python in the visitor's browser.
 
 ```bash
 hstream build app.py          # writes dist/ (index.html, hstream_browser.js, hstream.zip, app.py)
-hstream build app.py --serve  # build and serve on http://127.0.0.1:8000
+hstream build app.py --serve  # build and serve on http://127.0.0.1:8000, live-reloading edits to app.py
+hstream build app.py --static              # one self-contained app.html (-o name.html to rename)
+hstream build app.py --static --clipboard  # copy that HTML to the clipboard instead
 ```
+
+The `--static` file opens straight from disk (double-click it) and can be
+emailed or pasted anywhere that takes HTML. Only Pyodide itself comes from its
+CDN.
 
 Host `dist/` on any static host (GitHub Pages, S3, Netlify), or put it in an
 existing page with `<iframe src="dist/index.html"></iframe>`. hstream boots
 Pyodide itself, so you don't need a PyScript `<script type="py">` tag (and
 that route isn't supported). Pyodide's own packages (numpy, pandas,
-matplotlib) load from your imports; add other PyPI packages with `-r`. See
+matplotlib) load from your imports. Other PyPI packages come from a
+`requirements.txt` next to your script (used automatically), or from
+`-r humanize` / `-r other.txt`. See
 [docs/features/browser.md](docs/features/browser.md).
 
 See [motivation.md](./motivation.md) for the rationale and [architecture.md](./architecture.md) for how it works. More examples are in [demo/](./demo) (`hstream run demo/nav_bar.py` browses them).

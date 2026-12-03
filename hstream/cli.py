@@ -80,27 +80,73 @@ def deploy(file=None):
 @click.command()
 @click.argument("file", type=click.Path(exists=True, dir_okay=False))
 @click.option(
-    "-o", "--out", default="dist", show_default=True, help="Output directory."
+    "-o",
+    "--out",
+    default=None,
+    help="Output directory (default: dist), or the file name with --static "
+    "(default: FILE with .html).",
 )
 @click.option(
     "-r",
     "--requirement",
     "requirements",
     multiple=True,
-    help="Extra package for micropip to install (repeatable). Packages Pyodide "
-    "ships, like pandas and matplotlib, are picked up from your imports.",
+    help="Extra package for micropip to install, or a requirements .txt file "
+    "(repeatable). A requirements.txt next to FILE is used automatically. "
+    "Packages Pyodide ships, like pandas and matplotlib, are picked up from "
+    "your imports.",
 )
 @click.option("--serve", is_flag=True, help="Serve the build after building it.")
 @click.option("--port", default=8000, show_default=True, type=int)
-def build(file, out, requirements, serve, port):
+@click.option(
+    "--static",
+    is_flag=True,
+    help="Write one self-contained HTML file instead of a directory.",
+)
+@click.option(
+    "--clipboard",
+    is_flag=True,
+    help="Copy the single-file HTML to the clipboard instead of writing it "
+    "(implies --static).",
+)
+def build(file, out, requirements, serve, port, static, clipboard):
     """Build FILE into a static site that runs entirely in the browser (Pyodide)."""
     from hstream.browser.build import build as build_static
+    from hstream.browser.build import (
+        build_single_file,
+        collect_requirements,
+        copy_to_clipboard,
+    )
     from hstream.browser.build import serve as serve_static
 
-    out_dir = build_static(Path(file), Path(out), requirements=requirements)
+    requirements, files = collect_requirements(Path(file), requirements)
+    for name in files:
+        click.echo(f"Using packages from {name}: {', '.join(requirements) or '(none)'}")
+
+    if static or clipboard:
+        if serve:
+            raise click.UsageError(
+                "--serve can't be combined with --static/--clipboard."
+            )
+        html = build_single_file(Path(file), requirements=requirements)
+        size = f"{len(html.encode()) / 1024:.0f} KB"
+        if clipboard:
+            try:
+                tool = copy_to_clipboard(html)
+            except Exception as error:
+                raise click.ClickException(str(error)) from error
+            click.echo(f"Copied single-file app to the clipboard ({size}, via {tool}).")
+            if out is None:
+                return
+        target = Path(out or Path(file).with_suffix(".html").name)
+        target.write_text(html)
+        click.echo(f"Wrote single-file app to {target} ({size}). Open it in a browser.")
+        return
+
+    out_dir = build_static(Path(file), Path(out or "dist"), requirements=requirements)
     click.echo(f"Built browser app into {out_dir}/")
     if serve:
-        serve_static(out_dir, int(os.environ.get("PORT", port)))
+        serve_static(out_dir, int(os.environ.get("PORT", port)), script=Path(file))
     else:
         click.echo("Serve it with any static file server, e.g.:")
         click.echo(click.style(f"     hstream build {file} --serve", fg="green"))

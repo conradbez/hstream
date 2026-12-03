@@ -45,3 +45,35 @@ def test_eject_is_not_a_command():  # T-CLI-04
     result = CliRunner().invoke(cli, ["eject"])
     assert result.exit_code != 0
     assert "No such command" in result.output
+
+
+def test_build_static_writes_one_html_file(tmp_path, monkeypatch):  # T-CLI-05
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "app.py").write_text("from hstream import hs\nhs.markdown('hi')\n")
+
+    result = CliRunner().invoke(cli, ["build", "app.py", "--static"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "app.html").read_text().startswith("<!DOCTYPE html>")
+    assert not (tmp_path / "dist").exists()
+
+    result = CliRunner().invoke(cli, ["build", "app.py", "--static", "-o", "x.html"])
+    assert result.exit_code == 0 and (tmp_path / "x.html").exists()
+
+    result = CliRunner().invoke(cli, ["build", "app.py", "--static", "--serve"])
+    assert result.exit_code != 0 and "can't be combined" in result.output
+
+
+def test_build_clipboard_copies_instead_of_writing(tmp_path, monkeypatch):
+    import hstream.browser.build as build_module
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "app.py").write_text("from hstream import hs\nhs.markdown('hi')\n")
+    copied = []
+    monkeypatch.setattr(
+        build_module, "copy_to_clipboard", lambda text: copied.append(text) or "fake"
+    )
+
+    result = CliRunner().invoke(cli, ["build", "app.py", "--static", "--clipboard"])
+    assert result.exit_code == 0, result.output
+    assert copied and copied[0].startswith("<!DOCTYPE html>")
+    assert "clipboard" in result.output and not (tmp_path / "app.html").exists()
