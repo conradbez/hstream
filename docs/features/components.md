@@ -40,7 +40,7 @@ Every component gets a key, used for its session value and its HTML ids
 | `hs.checkbox(label, default_value=False)` | `bool`. |
 | `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container. |
 | `hs.file_upload(label, accept="*")` | The uploaded file's path, e.g. `tmp/3f2a…/data.csv` (pass it to `open()` / `pd.read_csv()`), or `None`. Each session's uploads go in their own folder under `./tmp/`, and only that folder's files are returned. Shows a Remove button once a file is uploaded. |
-| `hs.screenshot(label="Take screenshot", target="#hs-content", preview=True)` | Path of the latest screenshot (a PNG in the session's `./tmp/` folder), or `None`. A button: the browser draws `target` (a CSS selector: `"#container_for_<key>"` for one component, or an element made with `hs.html("section", id="report")`) and posts it like an upload. The button itself is left out; `<model-viewer>` and Babylon viewers are captured too. Uses [modern-screenshot](https://github.com/qq15725/modern-screenshot) from a CDN, only on pages that use it. |
+| `hs.screenshot(label="Take screenshot", target="#hs-content", preview=True)` | Path of the latest screenshot (a PNG in the session's `./tmp/` folder), or `None`. A button: the browser draws `target` (a CSS selector: `"#container_for_<key>"` for one component, or an element made with `hs.html("section", id="report")`) and posts it like an upload. The button itself is left out; `<model-viewer>` and Babylon viewers from `hstream[3d]` are captured too. Uses [modern-screenshot](https://github.com/qq15725/modern-screenshot) from a CDN, only on pages that use it. |
 
 ## Layout
 
@@ -58,8 +58,9 @@ with hs.grid():  # Pico CSS columns
     hs.markdown("Right")
 ```
 
-`hs.tag`, `hs.text`, `hs.doc.asis` and `hs.doc.attr` give the same yattag-style
-API that custom components use.
+`hs.tag`, `hs.stag`, `hs.text`, `hs.line`, `hs.asis` and `hs.attr` give the
+same yattag-style API that custom components use (`hs.doc` is an alias for
+`hs`, so `hs.doc.tag` also works).
 
 ### `hs.placeholder()`
 
@@ -85,6 +86,54 @@ when filled after the block ends. `hs.empty()` is an alias.
 Because a request renders once, at the end of the script, a placeholder shows
 its final content: `status.markdown("Step 1"); time.sleep(3); status.markdown("Step 2")`
 shows the spinner for three seconds and then "Step 2".
+
+## State and caching
+
+Every interaction reruns the whole script, so plain variables start over and
+slow work runs again. Two helpers keep values between runs.
+
+### `hs.state`
+
+A dict that keeps its values for the session (until a fresh visit, `GET /`):
+
+```python
+hs.state.setdefault("count", 0)
+if hs.button("Add one"):
+    hs.state["count"] += 1
+hs.markdown(f"Clicked {hs.state.count} times")
+```
+
+`hs.state["x"]` and `hs.state.x` both work, as do `get`, `setdefault`, `pop`,
+`in` and `del`. Values travel in the page's signed `hs_state` token beside
+component values, so they must be JSON-serialisable (anything else raises
+`TypeError` when assigned), and each tab has its own. In-place changes such
+as `hs.state["items"].append(x)` are kept. The token is sent with every
+request, so keep big data in `@hs.cache` instead.
+
+### `@hs.cache`
+
+Memoizes a function: the same arguments return the stored result instead of
+calling it again, across reruns and across every session in the process.
+
+```python
+@hs.cache
+def load(path):
+    return pd.read_csv(path)
+
+
+@hs.cache(ttl=600, max_entries=32)  # seconds; least recently used dropped
+def forecast(city):
+    return requests.get(URL, params={"q": city}).json()
+```
+
+- The key is the function's source plus its arguments (pickled, or their
+  `repr`). Editing the function starts a fresh cache. Globals it reads are
+  not in the key: pass them as arguments.
+- Results are shared by every user, not copied: don't mutate them.
+- Calls that raise are not cached. `load.clear()` forgets one function's
+  results, `hs.cache.clear()` every result.
+- Results live in the server process's memory, so each worker process (and
+  each browser tab of a `hstream build` site) has its own cache.
 
 ## Navigation
 

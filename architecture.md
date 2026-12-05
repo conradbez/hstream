@@ -18,7 +18,7 @@ flowchart LR
     Client["Browser (htmx 4 innerMorph) or HTTP / LLM Agent"]
     Client -->|"GET / (full HTML page)"| Views["Django views (2 endpoints)"]
     Client -->|"POST /set_component_value (returns #hs-app HTML)"| Views
-    Views --> Session["Signed-cookie session (component values)"]
+    Views --> State["Signed state token (hidden hs_state field in the page)"]
     Views --> Runner["execute_user_script (compile + exec)"]
     Runner --> Facade["hs facade / SlotHandle"]
     Facade --> Tree["Per-request RenderTree (main + slots)"]
@@ -39,10 +39,9 @@ sequenceDiagram
     participant Runner as execute_user_script
 
     Client->>Django: GET /
-    Django->>Django: Flush session (fresh visit)
-    Django->>Runner: Run script with a fresh RenderTree bound to ContextVars
+    Django->>Runner: Run script with empty state and a fresh RenderTree
     Runner-->>Django: tree.render() = main HTML
-    Django-->>Client: 200 OK: format_html.html with #hs-app filled in
+    Django-->>Client: 200 OK: format_html.html with #hs-app filled in, ending in the signed hs_state field
 ```
 
 The first response already contains the rendered app: no blank shell, no
@@ -54,15 +53,14 @@ follow-up request, no JavaScript needed to read it.
 sequenceDiagram
     participant Client as Browser (htmx 4) or LLM agent
     participant Django as hs/views.py
-    participant Session as Django session
     participant Runner as execute_user_script
 
     Note over Client: Browser shows #spinner and disables the component that posted
-    Client->>Django: POST /set_component_value?component_id=key (form data or file)
-    Django->>Session: Store the new value (or save the upload under ./tmp)
-    Django->>Runner: Rerun the script with a fresh RenderTree
+    Client->>Django: POST /set_component_value?component_id=key (new_value or file, hs_state)
+    Django->>Django: Verify hs_state, store the new value in it (or save the upload under ./tmp)
+    Django->>Runner: Rerun the script with that state and a fresh RenderTree
     Runner-->>Django: tree.render()
-    Django-->>Client: 200 OK: #hs-app inner HTML
+    Django-->>Client: 200 OK: #hs-app inner HTML with the new hs_state
     Note over Client: innerMorph updates #hs-app, keeping focus and caret
 ```
 
@@ -74,8 +72,8 @@ Defined in `hstream/django_server/hs/urls.py`:
 
 | Endpoint | Method | Behaviour | Response |
 | :--- | :--- | :--- | :--- |
-| `/` | `GET` | Flushes the session, runs the script, renders `format_html.html` with `#hs-app` filled in. | Full HTML document |
-| `/set_component_value?component_id=<key>` | `POST` | Stores the value (see below), reruns the script. `400` without `component_id`. | `<main class="container" id="hs-content">…</main>`, then any page assets |
+| `/` | `GET` | Runs the script with empty state, renders `format_html.html` with `#hs-app` filled in. | Full HTML document |
+| `/set_component_value?component_id=<key>` | `POST` | Reads the state from the `hs_state` field, stores the value (see below), reruns the script. `400` without `component_id` or with a token this app didn't sign; no token means empty state. | `<main class="container" id="hs-content">…</main>`, then any page assets, then the new `hs_state` field |
 
 The stored value is, in order of precedence: an uploaded file named
 `new_value` (saved to `./tmp/<session folder>/<basename>`; the value is that
@@ -86,7 +84,9 @@ of `new_value` fields when the form includes `hs_multiple` (multiselect, so
 value in the URL).
 
 Everything an agent needs is in the HTML: each control's `hx-post` URL, its
-`name="new_value"` field or the value in its URL, and the rendered output.
+`name="new_value"` field or the value in its URL, the rendered output, and
+`<input type="hidden" id="hs-state" name="hs_state" value="…">` to send back
+with the next POST, as a form would. No cookies are used.
 
 ---
 
@@ -125,8 +125,10 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 
 ### 3. Per-request isolation (`hstream/context.py`)
 
-- `_current_tree` and `_current_session` are `ContextVar`s. `run_context(tree,
-  session)` binds them and always resets them in `finally`.
+- `_current_tree`, `_current_session` (the run's state dict; "session" is the
+  internal name) and `_triggered_by` (the key of the
+  component whose POST started the run) are `ContextVar`s. `run_context(tree,
+  session, trigger)` binds them and always resets them in `finally`.
 - `from hstream import hs` is a stateless facade: every call looks up the
   current tree and session. Concurrent requests (threads under `runserver` or
   Gunicorn) never share state, and helper modules imported by a script render
@@ -154,14 +156,15 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
   `component_wrapper(tag=...)`) makes the container that element instead of
   a `<div>`; the component sets its attributes with `self.attr(...)`. Custom
   elements use this so they stay direct children (slots, button groups).
-- `hs.button` is one-shot: it reads `True` on the run its click triggered and
-  resets its session value to `False`, which the session middleware saves.
+- `hs.button` is an event, not state: it reads `True` only when
+  `triggered_by()` is its key, so nothing is reset during render and a script
+  that fails before the button can't leave a click pending.
 
 ### 5. Script runner (`hstream/runner.py`)
 
-- `execute_user_script(path, session)` reads the script on every request (edits
-  apply on the next interaction), `compile`s it with its real path and `exec`s
-  it as `__main__` inside `run_context`. The script's directory is put on
+- `execute_user_script(path, session, trigger)` `compile`s the script with its
+  real path (cached by mtime and size, so edits apply on the next interaction)
+  and `exec`s it as `__main__` inside `run_context`. The script's directory is put on
   `sys.path` so sibling modules import as they would under `python app.py`.
 - An exception stops the script: everything rendered before it stays, followed
   by an error card with the exception and the failing lines of the user's file.
@@ -169,21 +172,38 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 - It imports nothing from Django, so the browser build runs scripts through
   the same function.
 
-### 6. Sessions and uploads
+### 6. State and uploads
 
-- Component values live in Django's **signed-cookie** session: no database, no
-  migrations, and any process can serve any request. The cookie is signed
-  with `SECRET_KEY` (tamper-proof) but not encrypted, and browsers cap it at
-  about 4 KB, so very large text inputs don't fit.
+- A run's state (component values, `hs.state`, the upload folder name) is a
+  dict that travels **in the page**: the views sign it with Django's
+  `signing.dumps(..., compress=True)` and append it to `#hs-app` as the
+  hidden `hs_state` field; each POST sends it back. No cookies, no database,
+  no migrations, and any process with the same `SECRET_KEY` can serve any
+  request. Signed (tamper-proof) but not encrypted: a user can read their own
+  values.
+- Each tab (and each agent) carries its own state, so tabs don't overwrite
+  each other, and there is no 4 KB cookie cap (the token is in the POST
+  body). Opening the page again starts from empty state.
+- The shell adds the field in `htmx:before:request`, which htmx 4 fires as a
+  request leaves the `queue all` queue, after the previous response has been
+  swapped. `hx-include` would read it when the request is queued (htmx
+  collects form values before queueing), so a queued request would carry
+  stale state.
 - `hs.screenshot` reuses the upload path: the browser draws the target
-  element to a PNG and posts it through a hidden file input.
+  element to a PNG and posts it through a hidden file input
+  (`components/screenshot.js`). Elements the DOM can't draw (WebGL viewers)
+  get a stand-in from a package: it pushes `{selector, still(el, scale)}` onto
+  `window.hsScreenshotStills`, as `hstream-3d` does.
 - Uploads go to `./tmp/<random per-session folder>/<basename>`. `file_upload`
   returns that path, and only if it points at a file in the current session's
   folder, so a hand-made POST can't make a script open some other file.
+  A page's state never says it has ended, so each upload sweeps folders
+  untouched for a day.
 
 ### 7. Frontend shell (`hstream/templates/format_html.html`)
 
-- Pico CSS v2 and htmx `4.0.0` from CDNs; no build step, no other JavaScript
+- Pico CSS `2.1.1` and htmx `4.0.0` from CDNs, both pinned; the spinner is an
+  inline SVG; no build step, no other JavaScript
   library in the shell. A component can add one as a page asset on pages that
   use it (`hs.screenshot` loads modern-screenshot).
 - `#spinner` sits outside `#hs-app` so morphing never touches it.
@@ -237,9 +257,20 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 - In the page, Pyodide loads the package. `hstream_browser.js` replaces htmx's
   `ctx.fetch` for `/set_component_value`: it stores the value with the same
   rules as the view (file, `hs_multiple` list, body, URL) in a dict session,
-  calls `runtime.run_script()` (`execute_user_script`), and answers with a
+  calls `runtime.run_script(path, key)` (`execute_user_script`), and answers with a
   synthetic `Response` that htmx morphs into `#hs-app`. See
   [`docs/features/browser.md`](./docs/features/browser.md).
+
+### 10. State and caching (`hstream/state.py`)
+
+- `hs.state` is a `MutableMapping` over the current session, under
+  `hs_state:<name>` keys so it never collides with component keys. Values
+  are checked with `json.dumps` on assignment (the state token is JSON). The
+  token is built after the run, so in-place changes are kept.
+- `@hs.cache` keeps results in a module-level dict in the process, keyed by
+  a hash of the function's source (stable across reruns, which redefine the
+  function) and of its pickled arguments. A lock guards the dict; the call
+  itself runs outside it. Optional `ttl` and LRU `max_entries`.
 
 ---
 
@@ -260,11 +291,12 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 ## Deployment
 
 - `hstream run <file.py>` sets `HS_FILE_TO_RUN` to the script's absolute path
-  and starts Django's `runserver` (`0.0.0.0:$PORT` when `PORT` is set). There is
+  and starts Django's `runserver`. When `PORT` is set (deploys) it binds
+  `0.0.0.0:$PORT` with `--noreload`: one process, no autoreloader. There is
   nothing to migrate.
-- Environment: `HS_SECRET_KEY` signs session cookies (without it each run makes
-  a random key, so sessions end on restart; set it in deploys and whenever
-  several processes serve one app). `HS_DEBUG=1` turns on Django's debug pages
+- Environment: `HS_SECRET_KEY` signs state tokens (without it each run makes
+  a random key, so open pages get a `400` and must reload after a restart;
+  set it in deploys and whenever several processes serve one app). `HS_DEBUG=1` turns on Django's debug pages
   (off by default; script errors are shown as error cards either way).
 - `hstream deploy <file.py>` writes a minimal `Dockerfile` (installs `hstream`,
   `ENV PORT=8000`, exec-form `CMD ["hstream", "run", "<file.py>"]`) and refuses
@@ -281,6 +313,7 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 | `hstream/__init__.py` | Exports the `hs` facade and the `@component` decorator. |
 | `hstream/hs.py` | The `hs` facade class: components plus `placeholder()`/`empty()` and `nav_bar`. |
 | `hstream/tree.py` | `RenderTree`, `TagNode`, `Slot`, `HtmlLeaf`, `TagContext`, `SlotHandle`. |
+| `hstream/state.py` | `hs.cache` (process-wide memoization) and `hs.state` (per-session dict). |
 | `hstream/context.py` | `ContextVar`s for the current tree and session, `run_context`. |
 | `hstream/components/components.py` | Built-in components, `@component_wrapper`, `@component`, the yattag-style builder API (`tag`, `text`, `doc`). |
 | `hstream/components/styling_components.py` | `set_primary_color` (Pico CSS variable overrides). |
@@ -290,7 +323,7 @@ Everything an agent needs is in the HTML: each control's `hx-post` URL, its
 | `hstream/runner.py` | `execute_user_script`: runs a script into a fresh `RenderTree`, error cards. No Django. |
 | `hstream/django_server/hs/views.py` | `index`, `set_component_value`. |
 | `hstream/django_server/hs/urls.py` | Routes for `/` and `/set_component_value`. |
-| `hstream/django_server/root/settings.py` | Embedded Django settings (signed-cookie sessions, no database, `DEBUG`/`SECRET_KEY` from env, CSRF middleware off, `ALLOWED_HOSTS = ["*"]`). |
+| `hstream/django_server/root/settings.py` | Embedded Django settings (no sessions or cookies, no database, `DEBUG`/`SECRET_KEY` from env, CSRF middleware off, `ALLOWED_HOSTS = ["*"]`). |
 | `hstream/plugins.py` | `ComponentNamespace`, `register_namespace`, entry-point loading (`hstream.components`). |
 | `hstream-webawesome/` | Separate package: Web Awesome components as `hs.wa.*` (generator in `scripts/generate.py`). |
 | `hstream-3d/` | Separate package: 3D viewers with click picking and annotations as `hs.viewer3d.*`. |

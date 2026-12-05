@@ -59,6 +59,9 @@ def save_upload(filename: str, data: bytes) -> Optional[str]:
     return uploads.save_upload(_Upload(filename, data), session)
 
 
-def run_script(path: str = APP_PATH) -> str:
-    """Run the script top to bottom and return ``#hs-app``'s inner HTML."""
-    return execute_user_script(path, session)
+def run_script(path: str = APP_PATH, trigger: Optional[str] = None) -> str:
+    """Run the script top to bottom and return ``#hs-app``'s inner HTML.
+
+    ``trigger`` is the key of the component that posted (``None`` for a rerun).
+    """
+    return execute_user_script(path, session, trigger)

@@ -10,9 +10,9 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 
 | Layer | Tooling | Speed | What It Proves | What It Does *Not* Prove |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Unit** | `pytest` (pure Python, no Django/server) | ~ms | `RenderTree`, `Slot`, `TagNode`, `SlotHandle`, `ContextVar` isolation, structural path IDs, duplicate-key errors, component HTML escaping & formatting functions, custom `@component`. | HTTP routing, Django sessions, htmx DOM morphing. |
+| **1. Unit** | `pytest` (pure Python, no Django/server) | ~ms | `RenderTree`, `Slot`, `TagNode`, `SlotHandle`, `ContextVar` isolation, structural path IDs, duplicate-key errors, component HTML escaping & formatting functions, custom `@component`. | HTTP routing, state tokens, htmx DOM morphing. |
 | **2. In-Process HTTP** | `pytest` + Django `Client` (no subprocess, no browser) | ~10ms/test | Exact HTTP contract (`GET /`, `POST /set_component_value`), session persistence & reset, multipart file uploads, error cards, concurrent sessions, and **LLM-agent plain-HTML round-trips**. | Real browser JS/htmx 4 behavior, focus/caret, CSS visibility, CLI startup. |
-| **3. Live HTTP / `curl`** | `urllib` (cookie jar) against a real `hstream run` process | ~1–2s | End-to-end CLI startup (`hstream run`, `PORT`, paths with spaces), real cookie-jar round-trips, plain-HTML self-describing agent workflow with **zero JavaScript**. | Browser DOM morphing, focus preservation, visual layout. |
+| **3. Live HTTP / `curl`** | `urllib` (no cookies) against a real `hstream run` process | ~1–2s | End-to-end CLI startup (`hstream run`, `PORT`, paths with spaces), real `hs_state` round-trips with no cookies, plain-HTML self-describing agent workflow with **zero JavaScript**. | Browser DOM morphing, focus preservation, visual layout. |
 | **4. Browser E2E** | `pytest` + Playwright Chromium against real server | ~2–5s/test | Real htmx 4 `innerMorph` behavior, focus & caret preservation, Enter-key submit blocking, `#spinner` indicator, in-flight input locking, nav visibility, file picker, matplotlib PNG rendering, zero JS errors. | Fast granular unit edge cases (too slow to duplicate here). |
 
 ---
@@ -57,7 +57,7 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-COMP-05` | `multiselect` render, submit multiple, uncheck all | HTTP, Playwright | Checking 2 options returns `['Red', 'Green']`; unchecking all returns `[]` (not `None`!). *(Fixes and un-xfails `test_multiselect_submit_round_trips_selection`.)* |
 | `T-COMP-06` | `slider` min/max/default & value update | HTTP, Playwright | Renders `<input type="range" min=... max=... value=...>`; posting new value updates output and preserves slider position. |
 | `T-COMP-07` | `checkbox` toggle True → False → True | HTTP, Playwright | Unchecking sends `"false"` (not missing key) and returns Python `False` (`bool`), not string `"false"`. |
-| `T-COMP-08` | `button` one-shot semantics | HTTP, Playwright | Returns `False` on initial load; `True` on the click POST; **automatically resets to `False`** on the next unrelated interaction (e.g., typing in a text box doesn't re-trigger the button). |
+| `T-COMP-08` | `button` one-shot semantics | HTTP, Playwright | Returns `False` on initial load; `True` on the click POST; `False` on every run another component triggered (the run's trigger key, not a stored flag, decides), so typing in a text box doesn't re-trigger it. |
 | `T-COMP-09` | `pyplot` PNG data URI & non-empty image | HTTP, Playwright | `<img src="data:image/png;base64,...">` decodes to valid PNG (`\x89PNG`), `len > 1000`, height attribute set. |
 | `T-COMP-10` | `write_dataframe` table structure & striped flag | Unit, Playwright | Renders `<table>` with exact headers & cell values; empty DataFrame renders without error; `striped=True` applies class properly. |
 | `T-COMP-11` | `file_upload` upload, path return, Remove button | HTTP, Playwright | `multipart/form-data` upload stores the file in a per-session folder under `./tmp/`, returns its path (readable with `open()`), swaps input for `Current file: <name>` + `Remove` button; clicking `Remove` returns `None` and restores `<input type="file">`. Edge cases: filename with spaces; path traversal attempt (`../../evil.txt`) is sanitized to basename; a forged value (`secret.txt`, `../x`, another session's file) returns `None`; two sessions uploading `data.csv` don't overwrite each other. |
@@ -69,11 +69,12 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | ID | Test Case | Strategy | Specific Edge Cases / Assertions |
 | :--- | :--- | :--- | :--- |
 | `T-HTTP-01` | `GET /` returns full rendered HTML immediately | HTTP, `curl` | Status `200`, contains `<!DOCTYPE html>`, `#hs-content`, and the script's rendered text—**without** executing any JavaScript or calling a second endpoint. |
-| `T-HTTP-02` | `POST /set_component_value` returns updated HTML in 1 hop | HTTP, `curl` | Single `POST` with session cookie returns `200` with updated `#hs-content` HTML reflecting the new value immediately. |
-| `T-HTTP-03` | End-to-end LLM-agent workflow (HTML discovery → POST → HTML read) | HTTP, `curl` | Agent fetches `GET /` (saves cookie), parses `hx-post="/set_component_value?component_id=..."` directly from `<input>`/`<button>` markup (no hardcoded keys!), `POST`s input, reads plain semantic HTML output back, clicks nav to change page, reads new page HTML. |
+| `T-HTTP-02` | `POST /set_component_value` returns updated HTML in 1 hop | HTTP, `curl` | Single `POST` with the page's `hs_state` returns `200` with updated `#hs-content` HTML reflecting the new value immediately. |
+| `T-HTTP-03` | End-to-end LLM-agent workflow (HTML discovery → POST → HTML read) | HTTP, `curl` | Agent fetches `GET /`, keeps the hidden `hs_state` field, parses `hx-post="/set_component_value?component_id=..."` directly from `<input>`/`<button>` markup (no hardcoded keys!), `POST`s input, reads plain semantic HTML output back, clicks nav to change page, reads new page HTML. |
 | `T-HTTP-04` | Session reset on fresh `GET /` | HTTP, `curl` | After `POST` sets `name="Alice"`, a fresh `GET /` resets session back to default state (matching browser refresh expectations). |
 | `T-HTTP-05` | Missing / unknown `component_id` on `POST` | HTTP | `POST /set_component_value` without `component_id` returns a clean `400` (or safe fallback) instead of a 500 traceback. |
 | `T-HTTP-06` | `GET /run_hs` & `/partial_or_full_html_content` removed | HTTP | Confirm obsolete polling endpoints return `404` once deleted. |
+| `T-HTTP-08` | State travels in the page, not a cookie | HTTP, `curl` | Two tabs (two `hs_state` streams) keep separate values; responses set no cookie; a client without cookies keeps state by posting `hs_state` back; an edited token gets `400`. |
 
 ### E. Concurrency, Request Isolation & Error Handling
 
@@ -96,6 +97,8 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-UI-05` | In-flight locking prevents double-submit | Playwright | During a slow `0.8s` button handler, the button that posted is `disabled` while its POST is in flight and re-enabled once settled; a double-click sends one POST. Other inputs stay enabled and their requests queue behind it (`hx-sync` on `#hs-app`), so typing then clicking a button posts both. |
 | `T-UI-06` | Zero JS console errors & no 404 asset requests | Playwright | Attach `page.on("pageerror")` and `page.on("response")` listeners across E2E tests to catch broken CDN URLs, missing htmx 4 attrs, or JS exceptions automatically. |
 | `T-UI-07` | Browser reload (`page.reload()`) resets session cleanly | Playwright | Enter value, confirm rendered, `page.reload()`, confirm app returns to default value. |
+| `T-UI-08` | A queued request carries the newest state | Playwright | Blur a slow input, then another while the first is in flight: both values land (the token is added as the request leaves the queue). |
+| `T-UI-09` | Tabs in one browser don't share state | Playwright | Tab 2 opening the app doesn't clear tab 1; tab 2 starts empty. |
 
 ### G. CLI & Packaging
 
@@ -117,6 +120,16 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 | `T-BROWSER-05` | Static build output and Django-free runtime | Unit | `index.html` is the shared shell with `#hs-app` and Pyodide loaded first; the zip has `runner.py`, templates and vendored `yattag`, no `django_server`; `hstream.browser.runtime` imports with Django blocked. |
 | `T-BROWSER-06` | Built site runs in Chromium and morphs | Playwright | Pyodide boots, nav bar renders, typing/clicking/multiselect rerun in the page, the input node survives the morph, no request reaches the network for hstream routes, no JS errors. |
 
+### I. State and caching (`hs.state`, `hs.cache`)
+
+| ID | Behavior | Layer | Assertion |
+| :--- | :--- | :--- | :--- |
+| `T-STATE-01` | `hs.cache` returns the stored result for the same arguments | Unit | Same args call the function once; different args or kwargs call it again. |
+| `T-STATE-02` | The cache survives the script redefining the function | Unit | Two definitions of the same source share results; changed source, exceptions, `ttl`, `max_entries`, `clear()` and unpicklable args behave as documented. |
+| `T-STATE-03` | `hs.state` is a session dict apart from component values | Unit | Values persist between runs under `hs_state:` keys; attribute and dict access; non-JSON values raise `TypeError`. |
+| `T-STATE-04` | State survives POSTs, resets on `GET /` | HTTP | In-place `append` is saved across POSTs; a fresh `GET /` starts empty. |
+| `T-STATE-05` | Cache spans reruns and sessions | HTTP | A second visitor gets the result computed for the first; a new argument computes once. |
+
 ---
 
 ## Example `curl` Agent Interop Test (`T-HTTP-03`)
@@ -124,22 +137,20 @@ Because HStream serves **both humans in browsers (htmx 4)** and **LLM agents / p
 This is the exact plain-HTTP workflow HStream guarantees for LLM agents—no browser, no JS, no extra API wrapper:
 
 ```bash
-COOKIE_JAR=$(mktemp)
-
-# 1. Agent fetches initial page (plain semantic HTML + session cookie)
-HTML=$(curl -sS -c "$COOKIE_JAR" http://127.0.0.1:9000/)
+# 1. Agent fetches initial page (plain semantic HTML + signed state field)
+HTML=$(curl -sS http://127.0.0.1:9000/)
 echo "$HTML" | grep -q "What's your name?"
+STATE=$(echo "$HTML" | sed -n 's/.*name="hs_state" value="\([^"]*\)".*/\1/p')
 
 # 2. Agent extracts the hx-post target directly from the HTML input element
 POST_PATH=$(echo "$HTML" | sed -n 's/.*hx-post="\([^"]*\)".*/\1/p' | head -n 1)
 
 # 3. Agent posts a value and receives the updated plain HTML in 1 round-trip
-UPDATED=$(curl -sS -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
-  -X POST --data-urlencode "new_value=Agent42" \
+UPDATED=$(curl -sS -X POST --data-urlencode "new_value=Agent42" \
+  --data-urlencode "hs_state=$STATE" \
   "http://127.0.0.1:9000${POST_PATH}")
 
 echo "$UPDATED" | grep -q "Hello, <strong>Agent42</strong>!"
-rm -f "$COOKIE_JAR"
 ```
 
 ---
@@ -215,6 +226,7 @@ Where each test ID is implemented (all passing).
 | `T-HTTP-04` | | `test_fresh_get_resets_session` | | `test_ui.py::test_reload_resets_session` |
 | `T-HTTP-05` | | `test_missing_component_id_is_400`, `test_unknown_component_id_is_harmless` | | |
 | `T-HTTP-06` | | `test_polling_endpoints_are_gone`, `test_wrong_methods_are_rejected` | | |
+| `T-HTTP-08` | | `test_tabs_keep_separate_state`, `test_state_needs_no_cookie`, `test_tampered_state_is_rejected` | `test_agent_workflow_over_real_http` | |
 | `T-CONC-01` | `test_context_is_isolated_between_threads` | `test_concurrent_sessions_are_isolated` | `test_concurrent_agents_over_real_http` | |
 | `T-CONC-02` | `test_context_is_reset_after_exception` | `test_exception_renders_error_card_after_earlier_output` | | |
 | `T-CONC-03` | | `test_syntax_error_renders_error_card`, `test_script_without_hs_import_errors_cleanly` | | |
@@ -227,11 +239,15 @@ Where each test ID is implemented (all passing).
 | `T-UI-05` | | | | `test_ui.py::test_in_flight_button_is_locked`, `test_double_click_submits_once` |
 | `T-UI-06` | | | | every test (`render` fixture) |
 | `T-UI-07` | | | | `test_ui.py::test_reload_resets_session` |
+| `T-UI-08` | | | | `test_ui.py::test_queued_request_carries_the_newest_state` |
+| `T-UI-09` | | | | `test_ui.py::test_tabs_do_not_share_state` |
 | `T-CLI-01` | | | `test_script_path_with_spaces_and_custom_port` | |
 | `T-CLI-02` | | | `test_script_path_with_spaces_and_custom_port` | |
 | `T-CLI-03` | `test_cli.py::test_deploy_writes_dockerfile`, `test_deploy_refuses_to_overwrite`, `test_deploy_quotes_paths_with_spaces` | | | |
 | `T-CLI-04` | `test_cli.py::test_eject_is_not_a_command` | | | |
 | `T-BROWSER-01` | `test_browser.py::test_run_script_renders_and_reads_session` | | | |
+| `T-STATE-01`–`03` | `test_state.py` | | | |
+| `T-STATE-04`, `05` | | `test_state_survives_posts_and_resets_on_get`, `test_cache_spans_reruns_and_sessions` | | |
 | `T-BROWSER-02` | `test_browser.py::test_reruns_are_identical_and_keys_are_structural` | | | |
 | `T-BROWSER-03` | `test_browser.py::test_errors_keep_partial_output_and_are_escaped` | | | |
 | `T-BROWSER-04` | `test_browser.py::test_multiselect_list_and_upload_round_trip` | | | |

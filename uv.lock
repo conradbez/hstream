@@ -378,7 +378,7 @@ wheels = [
 
 [[package]]
 name = "hstream"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -435,7 +435,7 @@ dev = [
 
 [[package]]
 name = "hstream-3d"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "hstream-3d" }
 dependencies = [
     { name = "hstream" },
@@ -449,7 +449,7 @@ dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "hstream-webawesome"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "hstream-webawesome" }
 dependencies = [
     { name = "hstream" },

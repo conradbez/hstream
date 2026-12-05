@@ -21,10 +21,10 @@ class Run:
 
 @pytest.fixture
 def run():
-    def _run(fn, session=None):
+    def _run(fn, session=None, trigger=None):
         tree = RenderTree()
         session = {} if session is None else session
-        with run_context(tree, session):
+        with run_context(tree, session, trigger):
             value = fn()
         return Run(tree, session, value)
 

@@ -24,8 +24,8 @@ from __future__ import annotations
 from typing import Any, Iterable, Optional, Tuple
 
 from hstream import component_wrapper, register_namespace
-from hstream.context import current_session
 from hstream.context import current_tree as _tree
+from hstream.context import triggered_by
 from hstream_webawesome._base import (
     CDN,
     Content,
@@ -147,12 +147,10 @@ class WebAwesome(GeneratedWebAwesome):
                 ...
         """
         self._ensure_assets()
-        stored = attrs.pop("value", None)
+        attrs.pop("value", None)  # the value arrives through the returned lambda
         pairs = _options(items)
         by_text = {str(v): v for v, _ in pairs}
-        session = current_session()
-        if stored not in (None, ""):
-            session[key] = None  # one-shot: reset for the next run
+        picked = triggered_by() == key  # one-shot: only on the pick's own run
         _tree().attr(
             ("hx-post", post_url(key)),
             ("hx-trigger", "wa-select"),
@@ -165,7 +163,9 @@ class WebAwesome(GeneratedWebAwesome):
         for value, text in pairs:
             with _wa_tag("wa-dropdown-item", ("value", str(value))):
                 _tree().text(str(text))
-        return lambda v: None if v in (None, "") else by_text.get(str(v), v)
+        return lambda v: (
+            None if not picked or v in (None, "") else by_text.get(str(v), v)
+        )
 
     @component_wrapper(tag="wa-stepper")
     def stepper(

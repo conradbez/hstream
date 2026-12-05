@@ -1,4 +1,4 @@
-"""In-process Django: the real views and session middleware, no server."""
+"""In-process Django: the real views and middleware, no server."""
 
 import os
 import re
@@ -24,10 +24,40 @@ def django_ready():
     django.setup()
 
 
+STATE_TOKEN = re.compile(r'name="hs_state" value="([^"]*)"')
+
+
+def state_token(html: str) -> str:
+    """The signed state from a response: what every POST sends back."""
+    return unescape(STATE_TOKEN.search(html).group(1))
+
+
 @pytest.fixture
 def app(django_ready, tmp_path, monkeypatch):
-    """``app(source)`` writes the script, points HStream at it and returns a Client."""
+    """``app(source)`` writes the script, points HStream at it and returns a client.
+
+    The client acts like one browser tab (or an agent): it keeps the
+    ``hs_state`` token of the last response and posts it back.
+    """
     from django.test import Client
+
+    class TabClient(Client):
+        token = None
+
+        def _keep(self, response):
+            match = STATE_TOKEN.search(response.content.decode(errors="replace"))
+            if match:
+                self.token = unescape(match.group(1))
+            return response
+
+        def get(self, *args, **kwargs):
+            return self._keep(super().get(*args, **kwargs))
+
+        def post(self, path, data=None, *args, **kwargs):
+            data = dict(data or {})
+            if self.token is not None:
+                data.setdefault("hs_state", self.token)
+            return self._keep(super().post(path, data, *args, **kwargs))
 
     monkeypatch.chdir(tmp_path)  # uploads land in tmp_path/tmp
 
@@ -35,7 +65,7 @@ def app(django_ready, tmp_path, monkeypatch):
         script = tmp_path / filename
         script.write_text(source)
         monkeypatch.setenv("HS_FILE_TO_RUN", str(script))
-        return Client()
+        return TabClient()
 
     return _app
 

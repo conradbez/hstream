@@ -1,6 +1,7 @@
 from hstream.components.components import Components
 from hstream.components.styling_components import StyledComponents
 from hstream.context import current_tree
+from hstream.state import Cache, State
 from hstream.tree import SlotHandle, TagContext
 
 
@@ -10,6 +11,11 @@ class hs(Components, StyledComponents):
     It holds no state: every call renders into the render tree of the request
     that is currently running the script (see ``hstream.context``).
     """
+
+    #: ``@hs.cache``: memoize slow functions across reruns (see ``hstream.state``).
+    cache = Cache()
+    #: ``hs.state``: a per-session dict that survives reruns.
+    state = State()
 
     def placeholder(self) -> SlotHandle:
         """Reserve a spot in the page to fill (and overwrite) later.

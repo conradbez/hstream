@@ -18,7 +18,9 @@
   var PYODIDE_URL = cfg.pyodideIndexURL || "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
   // yattag is bundled into hstream.zip (it has no wheel on PyPI).
   var BASE_PACKAGES = ["markdown"];
-  var ROUTE = /(^|\/)(set_component_value|run_hs)(\?|$)/;
+  // hs_rerun is a pseudo-route for a plain rerun (no value to store); it never
+  // reaches a server, and the Django app has no such endpoint.
+  var ROUTE = /(^|\/)(set_component_value|hs_rerun)(\?|$)/;
 
   var pyodide = null;
   var runtime = null;
@@ -103,13 +105,14 @@
   async function handle(action, request) {
     await ready;
     var url = new URL(action, location.href);
+    var key = null;
     if (/set_component_value/.test(url.pathname)) {
-      var key = url.searchParams.get("component_id");
+      key = url.searchParams.get("component_id");
       var value = await postedValue(url, request.body);
       if (key && value !== undefined) runtime.set_component_value(key, value);
     }
     await nextFrame();
-    var html = runtime.run_script();
+    var html = runtime.run_script(runtime.APP_PATH, key);
     return new Response(html, {
       status: 200,
       headers: {
@@ -149,7 +152,7 @@
   window.hstream = {
     get pyodide() { return pyodide; },
     rerun: function () {
-      return htmx.ajax("GET", "run_hs", { target: "#hs-app", swap: "innerMorph" });
+      return htmx.ajax("GET", "hs_rerun", { target: "#hs-app", swap: "innerMorph" });
     },
     reloadScript: reloadScript,
   };

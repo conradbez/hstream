@@ -42,7 +42,7 @@ def _package_files() -> Iterable[Path]:
         rel = path.relative_to(PACKAGE_DIR)
         if any(part in EXCLUDE_DIRS for part in rel.parts) or not path.is_file():
             continue
-        if path.suffix in {".py", ".html"}:
+        if path.suffix in {".py", ".html", ".js"}:
             yield path
 
 

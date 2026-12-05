@@ -43,7 +43,7 @@ def test_run_script_renders_and_reads_session(app):
 
     runtime.set_component_value("name", "Ada")
     runtime.set_component_value("go", "true")
-    html = runtime.run_script(path)
+    html = runtime.run_script(path, trigger="go")
     assert "Hello Ada" in html and "CLICKED" in html
 
     # Buttons are one-shot, as on the server.

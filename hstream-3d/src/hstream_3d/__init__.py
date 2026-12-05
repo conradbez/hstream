@@ -42,11 +42,19 @@ BABYLON_VIEWER_JS = (
     f"{BABYLON_VIEWER_VERSION}/dist/babylon-viewer.esm.min.js"
 )
 
-_PICK_JS = "\n".join(
-    line
-    for line in files("hstream_3d").joinpath("pick.js").read_text().splitlines()
-    if line.strip() and not line.strip().startswith("//")
-)
+
+def _read_js(name: str) -> str:
+    """A bundled script without its blank and comment-only lines."""
+    return "\n".join(
+        line
+        for line in files("hstream_3d").joinpath(name).read_text().splitlines()
+        if line.strip() and not line.strip().startswith("//")
+    )
+
+
+_PICK_JS = _read_js("pick.js")
+# Lets hs.screenshot capture the viewers (see hstream/components/screenshot.js).
+_SCREENSHOT_JS = _read_js("screenshot.js")
 
 # Viewers have no size of their own; annotations are a dot with a label.
 _CSS = """<style>
@@ -290,6 +298,7 @@ class Viewer3D(ComponentNamespace):
         tree = current_tree()
         tree.add_asset(f'<script type="module" src="{script_url}"></script>')
         tree.add_asset(f"<script>{_PICK_JS}</script>")
+        tree.add_asset(f"<script>{_SCREENSHOT_JS}</script>")
         tree.add_asset(_CSS)
 
     def _viewer_attrs(self, key, pickable, height, named, extra) -> list:

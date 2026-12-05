@@ -5,10 +5,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{ title }}</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.colors.min.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
-  <!-- htmx 4: morphing (innerMorph) is built into core. Pinned deliberately so
-       a major bump can't land unvalidated. -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.colors.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css" />
+  <!-- Pico and htmx 4 (innerMorph is built into core) are pinned so an
+       upstream release can't change the page unvalidated. -->
   <script src="https://unpkg.com/htmx.org@4.0.0/dist/htmx.min.js"></script>
   <style>
     .htmx-indicator {
@@ -94,6 +94,7 @@
       top: 0.5rem;
       right: 0.5rem;
       width: auto;
+      color: var(--pico-primary);
       pointer-events: none;
     }
   </style>
@@ -102,7 +103,13 @@
 <body>
   <!-- Lives outside #hs-app so innerMorph never touches the indicator state. -->
   <div id="hs-indicator">
-    <img id="spinner" class="htmx-indicator" src="https://htmx.org/img/bars.svg" alt="Loading" width="32" />
+    <svg id="spinner" class="htmx-indicator" role="img" aria-label="Loading" width="32" height="33" viewBox="0 0 135 140" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
+      <rect x="0" y="10" width="15" height="120" rx="6"><animate attributeName="height" begin="0.5s" dur="1s" values="120;110;100;90;80;70;60;50;40;140;120" calcMode="linear" repeatCount="indefinite" /><animate attributeName="y" begin="0.5s" dur="1s" values="10;15;20;25;30;35;40;45;50;0;10" calcMode="linear" repeatCount="indefinite" /></rect>
+      <rect x="30" y="10" width="15" height="120" rx="6"><animate attributeName="height" begin="0.25s" dur="1s" values="120;110;100;90;80;70;60;50;40;140;120" calcMode="linear" repeatCount="indefinite" /><animate attributeName="y" begin="0.25s" dur="1s" values="10;15;20;25;30;35;40;45;50;0;10" calcMode="linear" repeatCount="indefinite" /></rect>
+      <rect x="60" y="0" width="15" height="140" rx="6"><animate attributeName="height" begin="0s" dur="1s" values="140;120;110;100;90;80;70;60;50;40;140" calcMode="linear" repeatCount="indefinite" /><animate attributeName="y" begin="0s" dur="1s" values="0;10;15;20;25;30;35;40;45;50;0" calcMode="linear" repeatCount="indefinite" /></rect>
+      <rect x="90" y="10" width="15" height="120" rx="6"><animate attributeName="height" begin="0.25s" dur="1s" values="120;110;100;90;80;70;60;50;40;140;120" calcMode="linear" repeatCount="indefinite" /><animate attributeName="y" begin="0.25s" dur="1s" values="10;15;20;25;30;35;40;45;50;0;10" calcMode="linear" repeatCount="indefinite" /></rect>
+      <rect x="120" y="10" width="15" height="120" rx="6"><animate attributeName="height" begin="0.5s" dur="1s" values="120;110;100;90;80;70;60;50;40;140;120" calcMode="linear" repeatCount="indefinite" /><animate attributeName="y" begin="0.5s" dur="1s" values="10;15;20;25;30;35;40;45;50;0;10" calcMode="linear" repeatCount="indefinite" /></rect>
+    </svg>
   </div>
 
   <!-- Every component POSTs to /set_component_value and gets #hs-app's new
@@ -151,6 +158,18 @@
         }
         source.disabled = true;
         evt.detail.ctx.hsDisabled = source;
+      });
+
+      // State travels in the page: send #hs-state (from the last response)
+      // with every request. Added here, as the request leaves the queue,
+      // rather than with hx-include, which reads it when the request is
+      // queued: a queued request must carry the state of the one before it.
+      document.addEventListener('htmx:before:request', function (evt) {
+        var ctx = evt.detail.ctx;
+        var token = document.getElementById('hs-state');
+        if (!ctx || !token || !app.contains(ctx.sourceElement)) return;
+        if (!ctx.request.body) ctx.request.body = new URLSearchParams();
+        ctx.request.body.set(token.name, token.value);
       });
 
       document.addEventListener('htmx:finally:request', function (evt) {

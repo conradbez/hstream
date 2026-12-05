@@ -160,16 +160,16 @@ def test_tag_input(run):
 
 def test_button_is_one_shot_without_name(run):
     session = {"b": "true"}
-    r = run(lambda: hs.wa.button("Go", key="b", variant="brand"), session)
-    assert r.value is True and session["b"] is False
+    r = run(lambda: hs.wa.button("Go", key="b", variant="brand"), session, "b")
+    assert r.value is True
     assert "new_value=true" in r.html and "name=" not in r.html
     assert run(lambda: hs.wa.button("Go", key="b"), session).value is False
 
 
 def test_menu_is_one_shot(run):
     session = {"m": "Share"}
-    r = run(lambda: hs.wa.menu("Act", ["Copy", "Share"], key="m"), session)
-    assert r.value == "Share" and session["m"] is None
+    r = run(lambda: hs.wa.menu("Act", ["Copy", "Share"], key="m"), session, "m")
+    assert r.value == "Share"
     assert 'hx-trigger="wa-select"' in r.html
     assert r.html.count("<wa-dropdown-item") == 2
     assert run(lambda: hs.wa.menu("Act", ["Copy"], key="m"), session).value is None

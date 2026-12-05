@@ -5,106 +5,14 @@ from pathlib import Path
 from typing import Any, List, Optional
 from urllib.parse import quote
 
-from hstream.context import current_session, current_tree
+from hstream.context import current_session, current_tree, triggered_by
 from hstream.tree import TagContext
 from hstream.uploads import is_own_upload
 
 SCREENSHOT_JS = "https://cdn.jsdelivr.net/npm/modern-screenshot@4.7.0/dist/index.js"
 
-# Draws the screenshot's target, then posts the PNG through the component's
-# hidden file input, exactly as if the user had uploaded it.
-_SCREENSHOT_SCRIPT = """
-window.hsScreenshot = window.hsScreenshot || function (button) {
-  var box = button.closest('[data-hs-screenshot]');
-  var input = box.querySelector('input[type=file]');
-  var target = document.querySelector(box.dataset.hsScreenshot);
-  if (!target) { console.error('hs.screenshot: no element matches', box.dataset.hsScreenshot); return; }
-  button.setAttribute('aria-busy', 'true');
-  // A WebGL canvas reads back blank unless it kept its drawing buffer, so
-  // 3D viewers render a still of themselves, and the pins (their children,
-  // drawn over the canvas) are painted on top where they are on screen.
-  var VIEWERS = 'model-viewer, babylon-viewer';
-  var scale = window.devicePixelRatio || 1;
-  function render(viewer) {
-    try {
-      if (viewer.toDataURL) return viewer.toDataURL('image/png');  // model-viewer
-      var scene = viewer.viewerDetails && viewer.viewerDetails.scene;  // babylon
-      if (scene) { scene.render(); return scene.getEngine().getRenderingCanvas().toDataURL('image/png'); }
-    } catch (e) {}
-    return null;
-  }
-  function load(src) {
-    return new Promise(function (resolve, reject) {
-      var img = new Image(); img.onload = function () { resolve(img); }; img.onerror = reject; img.src = src;
-    });
-  }
-  async function still(viewer) {
-    var src = render(viewer);
-    if (!src) return null;
-    var box = viewer.getBoundingClientRect();
-    var canvas = document.createElement('canvas');
-    canvas.width = box.width * scale; canvas.height = box.height * scale;
-    var ctx = canvas.getContext('2d');
-    ctx.drawImage(await load(src), 0, 0, canvas.width, canvas.height);
-    for (var pin of viewer.children) {
-      var shown = pin.getBoundingClientRect().width ? pin : pin.firstElementChild;
-      if (!shown) continue;
-      var r = shown.getBoundingClientRect();
-      if (!r.width || getComputedStyle(shown).visibility === 'hidden') continue;
-      // The pin, then any part of it laid out outside its box (a label
-      // beside a dot), each drawn where it is on screen.
-      var parts = [shown].concat(Array.from(shown.querySelectorAll('*')).filter(function (el) {
-        var c = el.getBoundingClientRect();
-        return c.width && (c.left < r.left || c.right > r.right || c.top < r.top || c.bottom > r.bottom);
-      }));
-      for (var part of parts) {
-        var at = part.getBoundingClientRect();
-        try {
-          var drawn = await modernScreenshot.domToCanvas(part, {
-            scale: scale, width: at.width, height: at.height,
-            style: {position: 'static', transform: 'none', margin: '0', left: 'auto', top: 'auto'},
-            filter: part === shown ? function (el) { return parts.indexOf(el) < 1; } : null
-          });
-          ctx.drawImage(drawn, (at.left - box.left) * scale, (at.top - box.top) * scale);
-        } catch (e) {}
-      }
-    }
-    return canvas.toDataURL('image/png');
-  }
-  var originals = Array.from(target.matches(VIEWERS) ? [target] : target.querySelectorAll(VIEWERS));
-  var background = getComputedStyle(document.body).backgroundColor;
-  // Screenshot components are left out, so don't leave their space blank.
-  var skipped = 0;
-  target.querySelectorAll('[data-hs-screenshot]').forEach(function (el) {
-    var style = getComputedStyle(el);
-    skipped += el.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
-  });
-  Promise.all(originals.map(still)).then(function (stills) { return modernScreenshot.domToBlob(target, {
-    height: Math.max(1, target.getBoundingClientRect().height - skipped),
-    scale: scale,
-    backgroundColor: background,
-    filter: function (node) { return !(node.dataset && node.dataset.hsScreenshot !== undefined); },
-    onCloneNode: function (root) {
-      var clones = root.matches && root.matches(VIEWERS) ? [root] : Array.from(root.querySelectorAll(VIEWERS));
-      clones.forEach(function (clone, i) {
-        if (!stills[i]) return;
-        var rect = originals[i].getBoundingClientRect();
-        var img = document.createElement('img');
-        img.src = stills[i];
-        img.style.cssText = 'display:block;width:' + rect.width + 'px;height:' + rect.height + 'px';
-        if (clone === root) { clone.replaceChildren(img); } else { clone.replaceWith(img); }
-      });
-    }
-  }); }).then(function (blob) {
-    var files = new DataTransfer();
-    files.items.add(new File([blob], input.dataset.filename, {type: 'image/png'}));
-    input.files = files.files;
-    input.dispatchEvent(new Event('hs-screenshot'));
-  }).catch(function (error) {
-    console.error('hs.screenshot failed', error);
-  }).finally(function () { button.removeAttribute('aria-busy'); });
-};
-"""
+# hs.screenshot's browser side; component packages hook in (see the file).
+_SCREENSHOT_SCRIPT = (Path(__file__).parent / "screenshot.js").read_text()
 
 
 def _post_url(key: str, new_value: Any = None) -> str:
@@ -209,8 +117,9 @@ class ComponentsGeneric:
     """
 
     @property
-    def doc(self) -> "DocProxy":
-        return DocProxy()
+    def doc(self) -> "ComponentsGeneric":
+        """``hs.doc``: an alias for ``hs`` itself (``hs.doc.tag`` is ``hs.tag``)."""
+        return self
 
     def tag(self, *args, **kwargs) -> TagContext:
         return current_tree().tag(*args, **kwargs)
@@ -223,6 +132,9 @@ class ComponentsGeneric:
 
     def asis(self, *strings) -> None:
         current_tree().asis(*strings)
+
+    def line(self, *args, **kwargs) -> None:
+        current_tree().line(*args, **kwargs)
 
     def attr(self, *args, **kwargs) -> None:
         """Set attributes on the element being rendered (the open tag)."""
@@ -241,37 +153,6 @@ class ComponentsGeneric:
     def component_value(self, default_value=None, key=None, **kwargs):
         """The value the user last sent for ``key``, else ``default_value``."""
         return current_session().get(key, default_value)
-
-
-class DocProxy:
-    """``hs.doc``: the subset of ``yattag.Doc`` HStream components use."""
-
-    def tag(self, *args, **kwargs) -> TagContext:
-        return current_tree().tag(*args, **kwargs)
-
-    def stag(self, *args, **kwargs) -> None:
-        current_tree().stag(*args, **kwargs)
-
-    def text(self, *strings) -> None:
-        current_tree().text(*strings)
-
-    def asis(self, *strings) -> None:
-        current_tree().asis(*strings)
-
-    def line(self, *args, **kwargs) -> None:
-        current_tree().line(*args, **kwargs)
-
-    def attr(self, *args, **kwargs) -> None:
-        current_tree().attr(*args, **kwargs)
-
-    def input(self, *args, **kwargs) -> None:
-        current_tree().stag("input", *args, **kwargs)
-
-    def select(self, *args, **kwargs) -> TagContext:
-        return current_tree().tag("select", *args, **kwargs)
-
-    def getvalue(self) -> str:
-        return current_tree().render()
 
 
 class Components(ComponentsGeneric):
@@ -612,11 +493,9 @@ class Components(ComponentsGeneric):
         ):
             self.text(label)
 
-        # One-shot: a click is True for the run it triggers, then resets.
-        session = current_session()
-        if session.get(key):
-            session[key] = False
-        return lambda s: s in ["True", "true", True]
+        # One-shot: True only on the run its own click triggered.
+        clicked = triggered_by() == key
+        return lambda _: clicked
 
     @component_wrapper
     def write_dataframe(self, df, key: str = None, striped=False, **kwargs) -> None:
@@ -719,7 +598,7 @@ class Components(ComponentsGeneric):
         loaded from a CDN on pages that use this), so it matches what the user
         sees, except content the browser won't let a page read: cross-origin
         images without CORS, and WebGL canvases that don't keep their drawing
-        buffer (``<model-viewer>`` and Babylon viewers are handled).
+        buffer (packages can register a stand-in: ``hstream-3d`` does for its viewers).
         """
         session = current_session()
         path = kwargs.get("value")

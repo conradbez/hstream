@@ -11,7 +11,7 @@ hstream run your_test_script.py  # Test the library manually with a script
 
 ## Deploy
 
-The version is set by hand in `pyproject.toml` (`version = "0.6.0"`).
+The version is set by hand in `version` in `pyproject.toml`.
 `.github/workflows/publish.yml` runs on every push to `main` (or by hand from
 the Actions tab): it runs the fast tests, `uv build`s, and `uv publish`es with
 `--check-url`, so a version already on PyPI is skipped. Only a version bump
@@ -19,7 +19,7 @@ publishes.
 
 To release:
 
-1. Bump `version` in `pyproject.toml`, e.g. `0.6.0` → `0.6.1`.
+1. Bump `version` in `pyproject.toml`, e.g. `0.10.0` → `0.10.1`.
 2. Merge to `main`.
 3. Check https://pypi.org/project/hstream/ a few minutes later.
 

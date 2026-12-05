@@ -58,7 +58,7 @@ def deploy(file=None):
     click.echo("Dockerfile created successfully")
     click.echo(
         "Set HS_SECRET_KEY in your host's environment (any long random string) "
-        "so sessions survive restarts."
+        "so open pages keep their state across restarts."
     )
     click.echo("""We recommend deploying on Railway using the below""")
     click.echo(

@@ -235,3 +235,48 @@ def test_reload_resets_session(render):  # T-UI-07
     expect(page.locator("#hs-content")).to_contain_text("V=[remember]")
     page.reload()
     expect(page.locator("#hs-content")).to_contain_text("V=[]")
+
+
+def test_queued_request_carries_the_newest_state(render):  # T-UI-08
+    page = render(
+        """
+from hstream import hs
+import time
+a = hs.text_input("A", key="a")
+if a:
+    time.sleep(0.6)
+b = hs.text_input("B", key="b")
+hs.markdown(f"A=[{a}] B=[{b}]")
+"""
+    )
+    first, second = page.locator("input[type=text]").all()
+    first.fill("one")
+    first.blur()  # slow request in flight
+    second.fill("two")
+    second.blur()  # queued: must carry the state the slow request returns
+    expect(page.locator("#hs-content")).to_contain_text("A=[one] B=[two]")
+
+
+def test_tabs_do_not_share_state(render, browser):  # T-UI-09
+    url = render(
+        "from hstream import hs\n"
+        "a = hs.text_input('A', key='a')\n"
+        "b = hs.text_input('B', key='b')\n"
+        "hs.markdown(f'A=[{a}] B=[{b}]')\n"
+    ).url
+    # Two tabs in one browser context share cookies: with cookie sessions,
+    # the second tab's GET / wiped the first tab's state.
+    context = browser.new_context()
+    try:
+        tab1, tab2 = context.new_page(), context.new_page()
+        tab1.goto(url)
+        tab1.locator("input[type=text]").first.fill("kept")
+        tab1.locator("input[type=text]").first.blur()
+        expect(tab1.locator("#hs-content")).to_contain_text("A=[kept]")
+        tab2.goto(url)
+        expect(tab2.locator("#hs-content")).to_contain_text("A=[] B=[]")
+        tab1.locator("input[type=text]").last.fill("x")
+        tab1.locator("input[type=text]").last.blur()
+        expect(tab1.locator("#hs-content")).to_contain_text("A=[kept] B=[x]")
+    finally:
+        context.close()

@@ -48,7 +48,7 @@ Only the transport changes:
 | | Django (`hstream run`) | Browser (`hstream build`) |
 | --- | --- | --- |
 | Runs the script | `execute_user_script` in a Django view | the same `execute_user_script`, in Pyodide |
-| Component state | signed-cookie session | a dict in `hstream/browser/runtime.py` |
+| Component state | signed `hs_state` token in the page | a dict in `hstream/browser/runtime.py` |
 | Gets HTML to the DOM | HTTP response, htmx `innerMorph` | synthetic `Response`, htmx `innerMorph` |
 
 `hstream_browser.js` listens for htmx's `htmx:before:request` event and, for

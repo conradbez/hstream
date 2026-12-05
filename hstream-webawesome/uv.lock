@@ -103,7 +103,7 @@ wheels = [
 
 [[package]]
 name = "hstream"
-version = "0.9.0"
+version = "0.11.0"
 source = { editable = "../" }
 dependencies = [
     { name = "click" },
@@ -118,14 +118,16 @@ dependencies = [
 requires-dist = [
     { name = "click", specifier = ">=8.1.7" },
     { name = "django", specifier = ">=5.0.6" },
+    { name = "hstream-3d", marker = "extra == '3d'", editable = "../hstream-3d" },
     { name = "hstream-webawesome", marker = "extra == 'webawesome'", editable = "." },
     { name = "markdown", specifier = ">=3.6" },
     { name = "yattag", specifier = ">=1.15.2" },
 ]
-provides-extras = ["webawesome"]
+provides-extras = ["webawesome", "3d"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "hstream-3d", editable = "../hstream-3d" },
     { name = "hstream-webawesome", editable = "." },
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "pandas", specifier = ">=2.2.2" },
@@ -138,7 +140,7 @@ dev = [
 
 [[package]]
 name = "hstream-webawesome"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "hstream" },

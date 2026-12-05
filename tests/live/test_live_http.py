@@ -1,6 +1,5 @@
 """Real `hstream run` process over plain HTTP, no browser, no JavaScript (T-HTTP-01..03, T-CONC-01, T-CLI-01/02)."""
 
-import http.cookiejar
 import re
 import threading
 import urllib.parse
@@ -21,22 +20,33 @@ else:
 
 
 class Agent:
-    """A cookie-keeping HTTP client: all an LLM agent needs to drive an app."""
+    """All an LLM agent needs to drive an app: no cookies, no JavaScript.
+
+    It posts back the page's hidden ``hs_state`` field, as a form would.
+    """
 
     def __init__(self, base):
         self.base = base
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
-        )
+        self.state = None
+
+    def _read(self, response):
+        html = response.read().decode()
+        match = re.search(r'name="hs_state" value="([^"]*)"', html)
+        if match:
+            self.state = unescape(match.group(1))
+        assert not response.headers.get("Set-Cookie")
+        return response.status, html
 
     def get(self, path="/"):
-        with self.opener.open(self.base + path) as r:
-            return r.status, r.read().decode()
+        with urllib.request.urlopen(self.base + path) as r:
+            return self._read(r)
 
     def post(self, path, **data):
+        if self.state is not None:
+            data.setdefault("hs_state", self.state)
         body = urllib.parse.urlencode(data).encode()
-        with self.opener.open(self.base + path, data=body) as r:
-            return r.status, r.read().decode()
+        with urllib.request.urlopen(self.base + path, data=body) as r:
+            return self._read(r)
 
 
 def hx_posts(html):
@@ -59,6 +69,10 @@ def test_agent_workflow_over_real_http(live_server):  # T-HTTP-01/02/03
     about_url = next(u for u in hx_posts(html) if "new_value=About" in u)
     _, html = agent.post(about_url)
     assert "ABOUT PAGE" in html
+
+    home_url = next(u for u in hx_posts(html) if "new_value=Home" in u)
+    _, html = agent.post(home_url)
+    assert "Hello, <strong>Agent42</strong>!" in html  # carried in hs_state
 
 
 def test_concurrent_agents_over_real_http(live_server):  # T-CONC-01

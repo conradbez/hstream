@@ -1,7 +1,8 @@
 """Settings for the Django app embedded in HStream.
 
-HStream only needs routing and sessions. Sessions are signed cookies, so there
-is no database and nothing to migrate: any process (or several) can serve any
+HStream only needs routing, request parsing and signing. State travels in the
+page as a signed token (see ``hs/views.py``), so there are no cookies, no
+database and nothing to migrate: any process (or several) can serve any
 request.
 """
 
@@ -13,9 +14,9 @@ from django.core.management.utils import get_random_secret_key
 # DEBUG only changes Django's own error pages (and must stay off in deploys).
 DEBUG = os.environ.get("HS_DEBUG", "").lower() in {"1", "true", "yes"}
 
-# Signs the session cookie. Without HS_SECRET_KEY every process makes its own
-# key, which is fine for one process but logs users out when it restarts and
-# breaks sessions across several processes: set it in deploys.
+# Signs the state token. Without HS_SECRET_KEY every process makes its own key,
+# which is fine for one process but resets open pages when it restarts and
+# breaks across several processes: set it in deploys.
 SECRET_KEY = os.environ.get("HS_SECRET_KEY") or get_random_secret_key()
 
 ALLOWED_HOSTS = ["*"]
@@ -24,19 +25,12 @@ INSTALLED_APPS = []
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     # No CSRF middleware: components POST directly from plain HTML/HTTP clients.
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
-# Component values live in the cookie itself (signed, not encrypted: a user can
-# read their own values). Browsers cap a cookie at ~4 KB.
-SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 
 ROOT_URLCONF = "root.urls"
 WSGI_APPLICATION = "root.wsgi.application"
 DATABASES = {}
-
-USE_TZ = True
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

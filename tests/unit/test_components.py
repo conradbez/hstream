@@ -98,12 +98,12 @@ def test_checkbox_returns_bool_and_posts_the_toggled_value(
 
 
 def test_button_is_one_shot(run):  # T-COMP-08
-    session = {}
-    assert run(lambda: hs.button("B", key="b"), session=session).value is False
-    session["b"] = "true"
-    assert run(lambda: hs.button("B", key="b"), session=session).value is True
-    assert session["b"] is False
-    assert run(lambda: hs.button("B", key="b"), session=session).value is False
+    session = {"b": "true"}  # what the click's POST stored
+    button = lambda: hs.button("B", key="b")  # noqa: E731
+    assert run(button, session).value is False
+    assert run(button, session, trigger="b").value is True
+    # Another component's POST: the stored "true" doesn't fire it again.
+    assert run(button, session, trigger="other").value is False
 
 
 def test_button_full_width(run):
@@ -253,7 +253,16 @@ def test_every_public_component_is_documented():
     ).read_text()
     import inspect
 
-    builder_api = {"tag", "stag", "text", "asis", "doc", "attr", "component_value"}
+    builder_api = {
+        "tag",
+        "stag",
+        "text",
+        "asis",
+        "line",
+        "doc",
+        "attr",
+        "component_value",
+    }
 
     def is_builtin(name):
         # Skip @component functions other tests and scripts registered.

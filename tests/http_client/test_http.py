@@ -5,7 +5,7 @@ import threading
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from .conftest import content, nav, post_targets
+from .conftest import content, nav, post_targets, state_token
 
 HELLO = """
 from hstream import hs
@@ -568,3 +568,93 @@ def test_screenshot_ignores_paths_outside_the_session(app):
         "/set_component_value?component_id=shot", {"new_value": "/etc/passwd"}
     ).content.decode()
     assert "SHOT=None" in html
+
+
+STATE_APP = """
+from hstream import hs
+hs.state.setdefault("clicks", [])
+if hs.button("Add", key="add"):
+    hs.state["clicks"].append(len(hs.state["clicks"]))  # in place
+hs.markdown(f"CLICKS={hs.state['clicks']}")
+"""
+
+
+def test_state_survives_posts_and_resets_on_get(app):  # T-STATE-04
+    client = app(STATE_APP)
+    assert "CLICKS=[]" in client.get("/").content.decode()
+    client.post("/set_component_value?component_id=add&new_value=true")
+    html = client.post("/set_component_value?component_id=add&new_value=true")
+    assert "CLICKS=[0, 1]" in html.content.decode()
+    assert "CLICKS=[]" in client.get("/").content.decode()
+
+
+CACHE_APP = """
+from hstream import hs
+import counter
+
+@hs.cache
+def slow(x):
+    counter.calls += 1
+    return x * 2
+
+n = hs.number_input("N", 1, key="n")
+hs.markdown(f"RESULT={slow(n)} CALLS={counter.calls}")
+"""
+
+
+def test_cache_spans_reruns_and_sessions(app, tmp_path):  # T-STATE-05
+    (tmp_path / "counter.py").write_text("calls = 0\n")
+    client = app(CACHE_APP)
+    assert "RESULT=2 CALLS=1" in client.get("/").content.decode()
+    html = client.post("/set_component_value?component_id=n", {"new_value": "1"})
+    assert "RESULT=2 CALLS=1" in html.content.decode()
+    html = client.post("/set_component_value?component_id=n", {"new_value": "5"})
+    assert "RESULT=10 CALLS=2" in html.content.decode()
+    other = type(client)()  # a second visitor gets the cached result
+    assert "RESULT=2 CALLS=2" in other.get("/").content.decode()
+
+
+TWO_INPUTS = """
+from hstream import hs
+name = hs.text_input("Name", key="name")
+city = hs.text_input("City", key="city")
+hs.markdown(f"NAME={name} CITY={city}")
+"""
+
+
+def test_tabs_keep_separate_state(app):  # T-HTTP-08
+    client = app(TWO_INPUTS)
+    url = "/set_component_value?component_id="
+    first = state_token(client.get("/").content.decode())
+    first = state_token(
+        client.post(
+            url + "name", {"new_value": "Ada", "hs_state": first}
+        ).content.decode()
+    )
+    # A second tab opens the app: it used to flush the first tab's session.
+    second = state_token(client.get("/").content.decode())
+    html = client.post(url + "city", {"new_value": "Oslo", "hs_state": first})
+    assert "NAME=Ada CITY=Oslo" in html.content.decode()
+    html = client.post(url + "city", {"new_value": "Rome", "hs_state": second})
+    assert "NAME= CITY=Rome" in html.content.decode()
+
+
+def test_state_needs_no_cookie(app):
+    client = app(TWO_INPUTS)
+    response = client.get("/")
+    assert not response.cookies
+    client.post("/set_component_value?component_id=name", {"new_value": "Ada"})
+    client.cookies.clear()  # an agent with no cookie jar
+    html = client.post("/set_component_value?component_id=city", {"new_value": "Oslo"})
+    assert "NAME=Ada CITY=Oslo" in html.content.decode() and not html.cookies
+
+
+def test_tampered_state_is_rejected(app):
+    client = app(TWO_INPUTS)
+    token = state_token(client.get("/").content.decode())
+    payload, rest = token.split(":", 1)
+    response = client.post(
+        "/set_component_value?component_id=name",
+        {"new_value": "x", "hs_state": payload + "x:" + rest},
+    )
+    assert response.status_code == 400 and b"hs_state" in response.content

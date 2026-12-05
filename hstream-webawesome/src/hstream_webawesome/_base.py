@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, Iterable, Optional, Union
 from urllib.parse import quote
 
 from hstream import ComponentNamespace
-from hstream.context import current_session, current_tree
+from hstream.context import current_tree, triggered_by
 from hstream.context import current_tree as _tree  # builder calls (see below)
 from hstream_webawesome._wa_version import WA_VERSION
 
@@ -221,10 +221,8 @@ class WebAwesomeBase(ComponentNamespace):
         if kind == "action":
             # One-shot, like hs.button: True on the run its click triggers.
             hx = [("hx-post", post_url(key, "true"))]
-            session = current_session()
-            if session.get(key) in (True, "true", "True"):
-                session[key] = False
-            parse = lambda v: v in (True, "true", "True")  # noqa: E731
+            clicked = triggered_by() == key
+            parse = lambda _: clicked  # noqa: E731
 
         elif kind == "bool":
             # A checked control sends its value ("true"); an unchecked one
