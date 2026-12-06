@@ -279,3 +279,7 @@ or `hs.widgets.stars(...)`, or `p.widgets.stars(...)` on a placeholder.
 [`hstream-3d`](../../hstream-3d/README.md) (`pip install "hstream[3d]"`) adds
 3D viewers that return where the user clicked (`viewer3d.model_viewer`,
 `viewer3d.babylon`).
+[`hstream-outline`](../../hstream-outline/README.md)
+(`pip install "hstream[outline]"`) adds `hs.outline(default_value=None)`, a
+Workflowy-style outliner that returns its tree as a list of
+`{"id", "title", "text", "collapsed", "children"}` dicts.

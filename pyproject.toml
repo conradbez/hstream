@@ -17,6 +17,8 @@ dependencies = [
 webawesome = ["hstream-webawesome"]
 # 3D model viewers with click picking: viewer3d.model_viewer / viewer3d.babylon.
 3d = ["hstream-3d"]
+# Workflowy-style outliner: hs.outline (hstream-outline/).
+outline = ["hstream-outline"]
 
 [project.urls]
 Homepage = "https://github.com/conradbez/hstream"
@@ -37,15 +39,17 @@ dev = [
     "matplotlib>=3.8",
     "hstream-webawesome",
     "hstream-3d",
+    "hstream-outline",
 ]
 
 [tool.hatch.build.targets.sdist]
 # Its own package (published separately as hstream-webawesome).
-exclude = ["hstream-webawesome", "hstream-3d"]
+exclude = ["hstream-webawesome", "hstream-3d", "hstream-outline"]
 
 [tool.uv.sources]
 hstream-webawesome = { path = "hstream-webawesome", editable = true }
 hstream-3d = { path = "hstream-3d", editable = true }
+hstream-outline = { path = "hstream-outline", editable = true }
 
 [tool.ruff]
 target-version = "py310"

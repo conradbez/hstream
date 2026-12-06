@@ -1,0 +1,33 @@
+[project]
+name = "hstream-outline"
+version = "0.1.0"
+description = "A Workflowy-style outliner for HStream apps (hs.outline), as a Lit custom element."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["hstream>=0.11.0"]
+
+[project.urls]
+Repository = "https://github.com/conradbez/hstream"
+
+# HStream imports this the first time a script uses hs.outline.
+[project.entry-points."hstream.components"]
+outline = "hstream_outline"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hstream_outline"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["frontend/node_modules"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+hstream = { path = "..", editable = true }

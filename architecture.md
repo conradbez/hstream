@@ -245,6 +245,9 @@ with the next POST, as a form would. No cookies are used.
   [its README](./hstream-webawesome/README.md). `hstream-3d/`
   (`hstream[3d]`) is another: `<model-viewer>` and Babylon Viewer as
   `viewer3d.*`, posting click picks as JSON ([README](./hstream-3d/README.md)).
+  `hstream-outline/` (`hstream[outline]`) adds `hs.outline`, a Workflowy-style
+  outliner: a Lit element in a shadow root that posts its tree as JSON, built
+  from TypeScript into a committed file ([README](./hstream-outline/README.md)).
 
 ### 9. Browser build (`hstream/browser/`)
 
@@ -327,6 +330,7 @@ with the next POST, as a form would. No cookies are used.
 | `hstream/plugins.py` | `ComponentNamespace`, `register_namespace`, entry-point loading (`hstream.components`). |
 | `hstream-webawesome/` | Separate package: Web Awesome components as `hs.wa.*` (generator in `scripts/generate.py`). |
 | `hstream-3d/` | Separate package: 3D viewers with click picking and annotations as `hs.viewer3d.*`. |
+| `hstream-outline/` | Separate package: `hs.outline`, a Workflowy-style outliner (Lit custom element; `frontend/` builds `hs-outline.js`). |
 | `hstream/uploads.py` | Per-session upload folders under `./tmp/` and the check that `file_upload` only returns this session's files. |
 | `hstream/cli.py`, `hstream/run.py` | `hstream run`, `init`, `deploy`, `build`. |
 | `hstream/browser/` | `hstream build`: `build.py` (static site), `runtime.py` (Pyodide side), `hstream_browser.js`. |

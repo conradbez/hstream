@@ -391,6 +391,9 @@ dependencies = [
 3d = [
     { name = "hstream-3d" },
 ]
+outline = [
+    { name = "hstream-outline" },
+]
 webawesome = [
     { name = "hstream-webawesome" },
 ]
@@ -398,6 +401,7 @@ webawesome = [
 [package.dev-dependencies]
 dev = [
     { name = "hstream-3d" },
+    { name = "hstream-outline" },
     { name = "hstream-webawesome" },
     { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "matplotlib", version = "3.11.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -414,15 +418,17 @@ requires-dist = [
     { name = "click", specifier = ">=8.1.7" },
     { name = "django", specifier = ">=5.0.6" },
     { name = "hstream-3d", marker = "extra == '3d'", editable = "hstream-3d" },
+    { name = "hstream-outline", marker = "extra == 'outline'", editable = "hstream-outline" },
     { name = "hstream-webawesome", marker = "extra == 'webawesome'", editable = "hstream-webawesome" },
     { name = "markdown", specifier = ">=3.6" },
     { name = "yattag", specifier = ">=1.15.2" },
 ]
-provides-extras = ["webawesome", "3d"]
+provides-extras = ["webawesome", "3d", "outline"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "hstream-3d", editable = "hstream-3d" },
+    { name = "hstream-outline", editable = "hstream-outline" },
     { name = "hstream-webawesome", editable = "hstream-webawesome" },
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "pandas", specifier = ">=2.2.2" },
@@ -437,6 +443,20 @@ dev = [
 name = "hstream-3d"
 version = "0.1.1"
 source = { editable = "hstream-3d" }
+dependencies = [
+    { name = "hstream" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "hstream", editable = "." }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
+name = "hstream-outline"
+version = "0.1.0"
+source = { editable = "hstream-outline" }
 dependencies = [
     { name = "hstream" },
 ]
