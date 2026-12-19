@@ -34,11 +34,11 @@ Every component gets a key, used for its session value and its HTML ids
 | :--- | :--- |
 | `hs.text_input(label, default_value="", placeholder=None)` | `str` (posted on change / Enter). Clearing the box returns `""`. |
 | `hs.number_input(label, default_value=0)` | `int` or `float`; `default_value` when the box is empty. |
-| `hs.slider(label, minValue, maxValue, default_value=None)` | `int`/`float`; starts at `minValue` when no default is given. |
+| `hs.slider(label, minValue, maxValue, default_value=None)` | `int`/`float`; starts at `minValue` when no default is given. The current value is shown at the end of the label (updated while dragging). |
 | `hs.select_box(options, default_value=None, title=None)` | The selected option (the original object, not its string). |
 | `hs.multiselect(options, default_value=None)` | `list` of checked options; `[]` when none are checked. Selected options show as chips; the "Apply" button submits. |
 | `hs.checkbox(label, default_value=False)` | `bool`. |
-| `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container. |
+| `hs.button(label, full_width=False)` | `True` only on the run triggered by the click, `False` otherwise. `full_width=True` stretches it across its container; inside `hs.grid()` it fills its column by default. |
 | `hs.file_upload(label, accept="*")` | The uploaded file's path, e.g. `tmp/3f2a…/data.csv` (pass it to `open()` / `pd.read_csv()`), or `None`. Each session's uploads go in their own folder under `./tmp/`, and only that folder's files are returned. Shows a Remove button once a file is uploaded. |
 | `hs.screenshot(label="Take screenshot", target="#hs-content", preview=True)` | Path of the latest screenshot (a PNG in the session's `./tmp/` folder), or `None`. A button: the browser draws `target` (a CSS selector: `"#container_for_<key>"` for one component, or an element made with `hs.html("section", id="report")`) and posts it like an upload. The button itself is left out; `<model-viewer>` and Babylon viewers from `hstream[3d]` are captured too. Uses [modern-screenshot](https://github.com/qq15725/modern-screenshot) from a CDN, only on pages that use it. |
 

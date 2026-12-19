@@ -353,6 +353,9 @@ class Components(ComponentsGeneric):
         value = _to_number(kwargs["value"], fallback)
         with self.tag("label", ("for", key)):
             self.text(label)
+            # The current value, kept up to date while dragging by the shell.
+            with self.tag("output", ("for", key), ("class", "hs-slider-value")):
+                self.text(str(value))
         self.stag(
             "input",
             ("name", "new_value"),

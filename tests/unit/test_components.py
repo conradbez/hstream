@@ -80,6 +80,7 @@ def test_slider_defaults_to_min_and_parses(run):  # T-COMP-06
     r = run(lambda: hs.slider("S", 10, 20, key="s"))
     assert r.value == 10
     assert 'type="range" value="10" min="10" max="20"' in r.html
+    assert '<output for="s" class="hs-slider-value">10</output>' in r.html
     assert run(lambda: hs.slider("S", 0, 9, key="s"), session={"s": "7"}).value == 7
 
 

@@ -34,3 +34,18 @@ MIDDLEWARE = [
 ROOT_URLCONF = "root.urls"
 WSGI_APPLICATION = "root.wsgi.application"
 DATABASES = {}
+
+
+# `hstream run`'s autoreloader watches only imported .py files; hstream reads
+# its page and error templates once, so also restart when one of them changes.
+def _watch_templates(sender, **kwargs):
+    from pathlib import Path
+
+    import hstream
+
+    sender.watch_dir(Path(hstream.__file__).parent / "templates", "*.html")
+
+
+from django.utils.autoreload import autoreload_started  # noqa: E402
+
+autoreload_started.connect(_watch_templates)

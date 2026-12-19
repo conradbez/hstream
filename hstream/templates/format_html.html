@@ -75,6 +75,24 @@
       font-size: 0.875em;
     }
 
+    /* A button in an hs.grid() column fills it, so a row of buttons lines up
+       with the columns (its container div is the grid item, not the button). */
+    .grid > div > button {
+      width: 100%;
+    }
+
+    /* hs.slider shows its value at the end of the label. */
+    .hs-slider-value {
+      float: right;
+      color: var(--pico-muted-color);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* The native player is ~300px wide; match the other form elements. */
+    #hs-app audio {
+      width: 100%;
+    }
+
     /* Markdown inside a nav (hs.nav_bar, hs.nav function items) sits inline. */
     nav p {
       margin: 0;
@@ -134,6 +152,14 @@
           e.target.blur();
         }
       }, true);
+
+      // hs.slider posts on `change` (release); show the value while dragging.
+      app.addEventListener('input', function (e) {
+        var t = e.target;
+        if (t.type !== 'range' || !t.id) return;
+        var out = app.querySelector('output[for="' + CSS.escape(t.id) + '"]');
+        if (out) out.textContent = t.value;
+      });
 
       // While a component's POST is in flight, disable that component so it
       // can't be submitted twice (a double-clicked button). Other components
